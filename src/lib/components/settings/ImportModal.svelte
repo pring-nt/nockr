@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Term } from '$lib/schemas';
 	import { mergeChecklist, type ChecklistSeed } from '$lib/logic/checklist';
 	import { parseGradeExport } from '$lib/logic/import';
@@ -19,7 +20,11 @@
 		CircleCheck
 	} from 'lucide-svelte';
 
-	let { open = $bindable(false) }: { open: boolean } = $props();
+	let {
+		open = $bindable(false),
+		incoming = null,
+		onClose
+	}: { open: boolean; incoming?: string | null; onClose?: () => void } = $props();
 
 	let step = $state<'upload' | 'confirm' | 'success'>('upload');
 	let isParsing = $state(false);
@@ -27,6 +32,7 @@
 	let parsedTerms = $state<Term[]>([]);
 	let parsedChecklist = $state<ChecklistSeed[]>([]);
 	let skippedRows = $state(0);
+	let isFromSlottle = $state(false);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 
 	let totalCoursesCount = $derived(parsedTerms.reduce((acc, term) => acc + term.courses.length, 0));
@@ -46,8 +52,17 @@
 
 	function handleOpenChange(isOpen: boolean) {
 		open = isOpen;
-		if (!isOpen) resetState();
+		if (!isOpen) {
+			resetState();
+			onClose?.();
+		}
 	}
+
+	// A file sent by link goes straight to the preview, the same as an uploaded one
+	$effect(() => {
+		const file = incoming;
+		if (file !== null) untrack(() => void processFile(new File([file], 'slottle.json')));
+	});
 
 	async function handleFileSelect(e: Event) {
 		const target = e.target as HTMLInputElement;
@@ -74,6 +89,7 @@
 			parsedTerms = result.terms;
 			parsedChecklist = result.checklist;
 			skippedRows = result.skipped;
+			isFromSlottle = result.source === 'slottle';
 			step = 'confirm';
 		} else {
 			errorMessage = result.message;
@@ -120,7 +136,7 @@
 					<input
 						bind:this={fileInputEl}
 						type="file"
-						accept=".xls,.html,.htm"
+						accept=".xls,.html,.htm,.json"
 						class="sr-only"
 						onchange={handleFileSelect}
 						disabled={isParsing}
@@ -132,7 +148,7 @@
 						<FileSpreadsheet class="mb-2 size-7 text-muted-foreground sm:size-8" />
 						<p class="font-semibold text-foreground">Click to upload or drag & drop</p>
 						<p class="mt-0.5 text-[11px] text-muted-foreground">
-							Exported .xls / .html file from Core Courses
+							Core Courses .xls / .html export, or a Slottle .json file
 						</p>
 					{/if}
 				</label>
@@ -221,7 +237,8 @@
 								This will permanently replace all of your current terms and courses.
 							</p>
 							<p class="leading-relaxed">
-								Any manual edits, renamed courses, or courses you added yourself will be lost.
+								Any manual edits, renamed courses, or courses you added yourself will be lost. To
+								keep a copy, download a backup from Settings first.
 							</p>
 							<p class="text-[11px] font-bold tracking-wider uppercase">This cannot be undone.</p>
 						</div>
@@ -248,8 +265,12 @@
 					<DialogTitle class="text-lg font-bold sm:text-xl">Import Complete</DialogTitle>
 				</DialogHeader>
 				<p class="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
-					Electives and out-of-sequence courses were not included, so add those yourself. Remove any
-					courses that aren't on your flowchart.
+					{#if isFromSlottle}
+						Check your terms and add or remove anything that doesn't match your flowchart.
+					{:else}
+						Electives and out-of-sequence courses were not included, so add those yourself. Remove
+						any courses that aren't on your flowchart.
+					{/if}
 				</p>
 				<Button onclick={() => handleOpenChange(false)} class="mt-2 w-full sm:w-auto" size="sm"
 					>Done</Button
