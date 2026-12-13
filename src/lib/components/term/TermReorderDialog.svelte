@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { flip } from 'svelte/animate';
 	import { appStore } from '$lib/stores/appState';
 	import { moveTerm } from '$lib/logic/terms';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -39,10 +38,7 @@
 
 		<ol class="max-h-[60dvh] space-y-1.5 overflow-y-auto">
 			{#each terms as term, index (term.id)}
-				<li
-					animate:flip={{ duration: 150 }}
-					class="flex items-center gap-2 rounded-lg border border-border/50 bg-card px-3 py-2"
-				>
+				<li class="flex items-center gap-2 rounded-lg border border-border/50 bg-card px-3 py-2">
 					<span class="w-5 shrink-0 font-mono text-[11px] text-muted-foreground">{index + 1}</span>
 					<div class="min-w-0 flex-1">
 						<p class="truncate text-sm font-medium text-foreground">{term.name}</p>
