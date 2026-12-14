@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { MAX_CHECKLIST_PASTE_CHARS, MAX_COURSE_NAME } from '$lib/schemas';
 	import { untrack } from 'svelte';
-	import { flip } from 'svelte/animate';
 	import { dndzone, SHADOW_ITEM_MARKER_PROPERTY_NAME, type DndEvent } from 'svelte-dnd-action';
 	import { appStore } from '$lib/stores/appState';
 	import {
@@ -349,7 +348,8 @@
 		<div
 			use:dndzone={{
 				items: dragItems,
-				flipDurationMs: 150,
+				flipDurationMs: 0,
+				morphDisabled: true,
 				dropFromOthersDisabled: true,
 				dropTargetStyle: {},
 				delayTouchStart: 300
@@ -359,22 +359,26 @@
 			class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-xs md:space-y-1.5"
 		>
 			{#each dragItems as item (item.id)}
-				<div animate:flip={{ duration: 150 }}>
-					{#if isShadowItem(item)}
-						<div
-							class="pointer-events-none visible! h-9 w-full rounded-lg border-2 border-dashed border-primary/50 bg-primary/10 opacity-100!"
-						></div>
-					{:else}
-						<ChecklistRow
-							{item}
-							{terms}
-							state={states.get(item.id) ?? { status: 'open', termName: null, termIndex: null }}
-							onToggle={() => updateItem(item.id, { completed: !item.completed })}
-							onDelete={() => deleteItem(item.id)}
-							onUpdate={(changes) => updateItem(item.id, changes)}
-							onPlace={(termId) => placeItem(item, termId)}
-						/>
-					{/if}
+				<div>
+					<!-- The row stays in the drop slot, unseen, so the slot is exactly its height -->
+					<div class="relative">
+						<div class={isShadowItem(item) ? 'invisible' : ''}>
+							<ChecklistRow
+								{item}
+								{terms}
+								state={states.get(item.id) ?? { status: 'open', termName: null, termIndex: null }}
+								onToggle={() => updateItem(item.id, { completed: !item.completed })}
+								onDelete={() => deleteItem(item.id)}
+								onUpdate={(changes) => updateItem(item.id, changes)}
+								onPlace={(termId) => placeItem(item, termId)}
+							/>
+						</div>
+						{#if isShadowItem(item)}
+							<div
+								class="pointer-events-none visible! absolute inset-0 rounded-lg border-2 border-dashed border-primary/50 bg-primary/10"
+							></div>
+						{/if}
+					</div>
 				</div>
 			{/each}
 			{#if dragItems.length === 0}

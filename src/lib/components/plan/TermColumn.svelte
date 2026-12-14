@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { MAX_TERM_NAME } from '$lib/schemas';
 	import { tick, untrack } from 'svelte';
-	import { flip } from 'svelte/animate';
 	import {
 		dndzone,
 		dragHandle,
@@ -239,7 +238,8 @@
 		bind:this={dropZoneRef}
 		use:dndzone={{
 			items: localCourses,
-			flipDurationMs: 200,
+			flipDurationMs: 0,
+			morphDisabled: true,
 			dropTargetStyle: {},
 			delayTouchStart: 350
 		}}
@@ -248,10 +248,10 @@
 		class="min-h-0 flex-1 scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-track-transparent space-y-2 overflow-y-auto p-0.5"
 	>
 		{#each localCourses as course (course.id)}
-			<div animate:flip={{ duration: 200 }}>
+			<div>
 				{#if isShadowItem(course)}
 					<div
-						class="pointer-events-none visible! h-18.5 w-full rounded-lg border-2 border-dashed border-primary/50 bg-primary/10 opacity-100! transition-colors duration-150"
+						class="pointer-events-none visible! h-28 w-full rounded-lg border-2 border-dashed border-primary/50 bg-primary/10 opacity-100! transition-colors duration-150 md:h-22"
 						style="visibility: visible !important; opacity: 1 !important;"
 					></div>
 				{:else}

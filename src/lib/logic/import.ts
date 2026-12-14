@@ -11,7 +11,13 @@ import {
 import type { ChecklistSeed } from './checklist';
 
 export type ImportResult =
-	| { status: 'ok'; terms: Term[]; checklist: ChecklistSeed[]; skipped: number }
+	| {
+			status: 'ok';
+			source: 'archershub' | 'slottle';
+			terms: Term[];
+			checklist: ChecklistSeed[];
+			skipped: number;
+	  }
 	| { status: 'empty'; message: string }
 	| { status: 'error'; message: string };
 
@@ -37,6 +43,24 @@ const STATUS_RESULTS: Record<string, CourseResult> = {
 	registered: 'pending'
 };
 
+/** The file Slottle writes from the same ArchersHub data, without the HTML table */
+const SlottleExportSchema = z.object({
+	format: z.literal('slottle-nockr'),
+	version: z.literal(1),
+	rows: z.array(
+		z.object({
+			term: z.string(),
+			code: z.string(),
+			units: z.number(),
+			grade: z.string(),
+			status: z.enum(['passed', 'failed', 'credited', 'registered', PLANNED_STATUS]),
+			gradeHidden: z.boolean().optional(),
+			session: z.string().optional(),
+			uncounted: z.boolean().optional()
+		})
+	)
+});
+
 function parseGrade(raw: string): number | null {
 	const cleaned = raw.trim().replace(/^'+/, '').replace(/'+$/, '');
 	if (!cleaned || cleaned === '-') return null;
@@ -44,26 +68,42 @@ function parseGrade(raw: string): number | null {
 	return isNaN(num) ? null : num;
 }
 
-function extractTrimesterNumber(termName: string): number {
-	const match = termName.match(/\d+/);
-	return match ? parseInt(match[0], 10) : 999;
+/** Orders "Trimester 2" before "Trimester 10", and "AY 2024-2025 Term 3" before the year after */
+function compareTerms(a: string, b: string): number {
+	const numbers = (name: string) => name.match(/\d+/g)?.map(Number) ?? [999];
+	const [left, right] = [numbers(a), numbers(b)];
+	const index = left.findIndex((value, i) => value !== right[i]);
+
+	return index === -1 ? left.length - right.length : left[index] - (right[index] ?? 0);
 }
 
 function classifyCourse(
 	courseCode: string,
 	credits: number,
 	grade: number | null,
-	status: string
+	status: string,
+	isGradePending: boolean
 ): CourseType {
 	if (status === 'credited') return 'credited';
 
 	// 0-credit courses (SAS, LASARE, NSTP orientations) and pass/fail courses with no
 	// numeric grade (PASSED, E) carry no GPA weight. LCLS (Lasallian Studies 1/2/3) and
 	// NSTP have credits but are not counted toward GPA per DLSU policy
-	if (credits === 0 || courseCode.startsWith('LCLS') || courseCode.startsWith('NSTP')) {
+	if (
+		credits === 0 ||
+		courseCode.startsWith('LCLS') ||
+		courseCode === 'LCLCSTOW' ||
+		courseCode.startsWith('NSTP')
+	) {
 		return 'non-academic';
 	}
-	return status === 'passed' && grade === null ? 'non-academic' : 'graded';
+	return status === 'passed' && grade === null && !isGradePending ? 'non-academic' : 'graded';
+}
+
+/** Sessions already taken come before the trimesters still to come */
+function compareBoardTerms(a: string, b: string): number {
+	const isUpcoming = (name: string) => Number(name.startsWith('Trimester'));
+	return isUpcoming(a) - isUpcoming(b) || compareTerms(a, b);
 }
 
 /** A wrong table should lose the odd row, never reach the store with values schemas reject */
@@ -106,7 +146,7 @@ function parseHTMLTable(html: string): RawRow[] {
 		const courseCode = courseCodeRaw.trim();
 		const parsedGrade = parseGrade(gradesRaw);
 		const grade = status === 'failed' ? (parsedGrade ?? 0) : parsedGrade;
-		const type = classifyCourse(courseCode, credits, grade, status);
+		const type = classifyCourse(courseCode, credits, grade, status, false);
 
 		return [
 			{
@@ -120,6 +160,43 @@ function parseHTMLTable(html: string): RawRow[] {
 				enrolled
 			}
 		];
+	});
+}
+
+function parseSlottleRows(json: string): RawRow[] {
+	const { rows } = SlottleExportSchema.parse(JSON.parse(json));
+	const sessions = [...new Set(rows.flatMap((row) => row.session ?? []))].sort(compareTerms);
+
+	// A row with no session (planned, custom or credited) joins the one matching its trimester. A
+	// trimester past the last session is still to come, so it stays a term of its own
+	const termOf = (row: (typeof rows)[number]) => {
+		if (row.session) return row.session;
+
+		const position = Number(row.term.match(/\d+/)?.[0]);
+		return sessions[position - 1] ?? row.term;
+	};
+
+	return rows.map((row) => {
+		const courseCode = row.code.trim();
+		const parsedGrade = parseGrade(row.grade);
+		const isGradeHidden = row.gradeHidden === true;
+		const grade = row.status === 'failed' && !isGradeHidden ? (parsedGrade ?? 0) : parsedGrade;
+		// Passed with nothing in the grade column means the grade is not out yet, not pass/fail
+		const isGradePending = isGradeHidden || row.grade === '';
+		const type = row.uncounted
+			? 'non-academic'
+			: classifyCourse(courseCode, row.units, grade, row.status, isGradePending);
+
+		return {
+			term: termOf(row).trim(),
+			courseCode,
+			credits: Math.round(row.units),
+			grade,
+			status: row.status,
+			type,
+			result: type === 'graded' ? 'pending' : (STATUS_RESULTS[row.status] ?? 'pending'),
+			enrolled: row.status !== PLANNED_STATUS
+		};
 	});
 }
 
@@ -168,19 +245,22 @@ export async function parseGradeExport(file: File): Promise<ImportResult> {
 	}
 
 	try {
-		const html = await file.text();
+		const text = (await file.text()).trim();
+		const isSlottle = text.startsWith('{');
 
-		if (!html.trim().startsWith('<') || !/<table[\s>]/i.test(html)) {
+		if (!isSlottle && (!text.startsWith('<') || !/<table[\s>]/i.test(text))) {
 			return {
 				status: 'error',
-				message: 'File does not appear to be a valid ArchersHub grade export.'
+				message: 'File does not appear to be an ArchersHub grade export or a Slottle file.'
 			};
 		}
 
-		const allRows = parseHTMLTable(html);
+		const allRows = isSlottle ? parseSlottleRows(text) : parseHTMLTable(text);
 		const raw = allRows.filter(isUsableRow);
 		const skipped = allRows.length - raw.length;
-		const rows = deduplicateRows(raw.filter((r) => r.status !== PLANNED_STATUS));
+		const taken = raw.filter((r) => r.status !== PLANNED_STATUS);
+		// Slottle has already merged repeated rows, so two for one course are two real attempts
+		const rows = isSlottle ? taken : deduplicateRows(taken);
 
 		if (rows.length === 0) {
 			return {
@@ -189,9 +269,10 @@ export async function parseGradeExport(file: File): Promise<ImportResult> {
 			};
 		}
 
-		// Separate completed (passed & failed) courses from registered courses
-		const completedRows = rows.filter((r) => r.status !== 'registered');
-		const registeredRows = rows.filter((r) => r.status === 'registered');
+		// Slottle's file mirrors its board, so current and planned courses stay in their own terms.
+		// The ArchersHub table has no dates for them, so registered courses go after the rest
+		const completedRows = isSlottle ? raw : rows.filter((r) => r.status !== 'registered');
+		const registeredRows = isSlottle ? [] : rows.filter((r) => r.status === 'registered');
 
 		// Group completed courses by original term name
 		const termMap = new Map<string, RawRow[]>();
@@ -202,7 +283,7 @@ export async function parseGradeExport(file: File): Promise<ImportResult> {
 
 		// Sort and label completed terms
 		const terms: Term[] = Array.from(termMap.entries())
-			.sort(([a], [b]) => extractTrimesterNumber(a) - extractTrimesterNumber(b))
+			.sort(([a], [b]) => (isSlottle ? compareBoardTerms(a, b) : compareTerms(a, b)))
 			.map(([, termRows], index) => ({
 				id: crypto.randomUUID(),
 				name: `Term ${index + 1}`,
@@ -223,7 +304,13 @@ export async function parseGradeExport(file: File): Promise<ImportResult> {
 			return { status: 'error', message: 'Some courses in that file could not be read.' };
 		}
 
-		return { status: 'ok', terms: parsedTerms.data, checklist: toChecklistSeeds(raw), skipped };
+		return {
+			status: 'ok',
+			source: isSlottle ? 'slottle' : 'archershub',
+			terms: parsedTerms.data,
+			checklist: toChecklistSeeds(raw),
+			skipped
+		};
 	} catch (err) {
 		console.error('[Nockr] Failed to read grade export:', err);
 		return { status: 'error', message: 'That file could not be read.' };

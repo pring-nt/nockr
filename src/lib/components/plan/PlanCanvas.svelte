@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { flip } from 'svelte/animate';
 	import {
 		dragHandleZone,
 		SHADOW_ITEM_MARKER_PROPERTY_NAME,
@@ -76,7 +75,8 @@
 			use:dragHandleZone={{
 				items: localTerms,
 				type: 'plan-term',
-				flipDurationMs: 200,
+				flipDurationMs: 0,
+				morphDisabled: true,
 				dropTargetStyle: {}
 			}}
 			onconsider={handleConsider}
@@ -84,7 +84,7 @@
 			class="flex h-full gap-3 sm:gap-4"
 		>
 			{#each localTerms as term (term.id)}
-				<div animate:flip={{ duration: 200 }} class="h-full shrink-0">
+				<div class="h-full shrink-0">
 					{#if isShadowItem(term)}
 						<div
 							class="pointer-events-none visible! h-full w-70 rounded-xl border-2 border-dashed border-primary/50 bg-primary/10"

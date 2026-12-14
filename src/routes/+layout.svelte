@@ -6,6 +6,8 @@
 	import { applyTheme } from '$lib/themes';
 	import { auroraDrift } from '$lib/motion';
 	import Header from '$lib/components/layout/Header.svelte';
+	import ImportModal from '$lib/components/settings/ImportModal.svelte';
+	import { slottleHandoff } from '$lib/stores/slottleHandoff';
 
 	let { children } = $props();
 
@@ -125,4 +127,8 @@
 			{@render children()}
 		</main>
 	</div>
+
+	{#if $slottleHandoff !== null}
+		<ImportModal open incoming={$slottleHandoff} onClose={() => slottleHandoff.set(null)} />
+	{/if}
 </Tooltip.Provider>

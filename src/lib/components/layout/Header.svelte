@@ -16,6 +16,7 @@
 	import GettingStartedModal from '$lib/components/layout/GettingStartedModal.svelte';
 	import AboutModal from '$lib/components/layout/AboutModal.svelte';
 	import { appStore } from '$lib/stores/appState';
+	import { slottleHandoff } from '$lib/stores/slottleHandoff';
 	import { cn } from '$lib/utils.js';
 
 	let gettingStartedOpen = $state(false);
@@ -23,7 +24,8 @@
 
 	$effect(() => {
 		if (!$appStore.ui.hasSeenOnboarding) {
-			gettingStartedOpen = true;
+			// Someone arriving from Slottle came to import, so the guide would only be in the way
+			gettingStartedOpen = $slottleHandoff === null;
 			appStore.update((state) => ({
 				...state,
 				ui: { ...state.ui, hasSeenOnboarding: true }
