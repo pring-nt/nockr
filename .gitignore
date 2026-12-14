@@ -30,3 +30,6 @@ worker-configuration.d.ts
 
 # Claude Code
 /CLAUDE.md
+
+# Repomix
+/repomix-output.*
