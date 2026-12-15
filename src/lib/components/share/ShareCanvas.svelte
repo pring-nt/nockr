@@ -159,7 +159,7 @@
     {config.background === 'theme' ? 'bg-(--base)' : 'bg-transparent'}"
 >
 	{#if photo && config.background === 'photo'}
-		<div class="pointer-events-none absolute inset-0 overflow-hidden">
+		<div data-photo-layer class="pointer-events-none absolute inset-0 overflow-hidden">
 			<img
 				src={photo.url}
 				alt=""
