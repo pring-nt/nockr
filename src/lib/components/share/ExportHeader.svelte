@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { captureCanvas } from '$lib/logic/share';
+	import { captureCanvas, type SharePhoto } from '$lib/logic/share';
 	import { Button } from '$lib/components/ui/button';
 	import { ArrowLeft, Copy, Download, LoaderCircle, Share2 } from 'lucide-svelte';
 	import { toast } from 'svelte-sonner';
@@ -7,11 +7,13 @@
 	let {
 		backHref,
 		fileName,
-		canvasEl
+		canvasEl,
+		photo = null
 	}: {
 		backHref: string;
 		fileName: string;
 		canvasEl: HTMLElement | undefined;
+		photo?: SharePhoto | null;
 	} = $props();
 
 	let isCapturing = $state(false);
@@ -38,26 +40,28 @@
 
 	function handleDownload() {
 		return runCapture(async (el) => {
-			const url = URL.createObjectURL(await captureCanvas(el));
+			const url = URL.createObjectURL(await captureCanvas(el, photo));
 			const a = document.createElement('a');
 			a.href = url;
 			a.download = fileName;
 			a.click();
-			URL.revokeObjectURL(url);
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		}, 'Failed to save image');
 	}
 
 	function handleCopy() {
 		return runCapture(async (el) => {
 			// Safari only allows this when the blob is passed as a pending promise
-			await navigator.clipboard.write([new ClipboardItem({ 'image/png': captureCanvas(el) })]);
+			await navigator.clipboard.write([
+				new ClipboardItem({ 'image/png': captureCanvas(el, photo) })
+			]);
 			toast.success('Image copied to clipboard');
 		}, 'Failed to copy image');
 	}
 
 	function handleShare() {
 		return runCapture(async (el) => {
-			const file = new File([await captureCanvas(el)], fileName, { type: 'image/png' });
+			const file = new File([await captureCanvas(el, photo)], fileName, { type: 'image/png' });
 			await navigator.share({ files: [file] });
 		}, 'Failed to share image');
 	}

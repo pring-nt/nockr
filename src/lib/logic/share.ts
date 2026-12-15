@@ -124,12 +124,136 @@ export async function loadPhoto(file: File): Promise<string> {
 	return URL.createObjectURL(blob);
 }
 
-export async function captureCanvas(el: HTMLElement): Promise<Blob> {
+function loadImage(src: string): Promise<HTMLImageElement> {
+	return new Promise((resolve, reject) => {
+		const img = new Image();
+		img.onload = () => {
+			void img
+				.decode()
+				.catch(() => {})
+				.then(() => resolve(img));
+		};
+		img.onerror = () => reject(new Error('Image failed to load'));
+		img.src = src;
+	});
+}
+
+function supportsCanvasFilter(ctx: CanvasRenderingContext2D): boolean {
+	ctx.filter = 'brightness(50%)';
+	const supported = ctx.filter === 'brightness(50%)';
+	ctx.filter = 'none';
+	return supported;
+}
+
+function applyImageAdjustments(
+	ctx: CanvasRenderingContext2D,
+	width: number,
+	height: number,
+	photo: SharePhoto
+) {
+	if (photo.brightness === 100 && photo.contrast === 100 && photo.saturation === 100) return;
+
+	const imageData = ctx.getImageData(0, 0, width, height);
+	const data = imageData.data;
+	const b = photo.brightness / 100;
+	const c = photo.contrast / 100;
+	const s = photo.saturation / 100;
+	const intercept = 128 * (1 - c);
+
+	for (let i = 0; i < data.length; i += 4) {
+		let r = data[i] * b;
+		let g = data[i + 1] * b;
+		let bl = data[i + 2] * b;
+
+		r = r * c + intercept;
+		g = g * c + intercept;
+		bl = bl * c + intercept;
+
+		if (s !== 1) {
+			const lum = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+			r = lum + (r - lum) * s;
+			g = lum + (g - lum) * s;
+			bl = lum + (bl - lum) * s;
+		}
+
+		data[i] = Math.min(255, Math.max(0, r));
+		data[i + 1] = Math.min(255, Math.max(0, g));
+		data[i + 2] = Math.min(255, Math.max(0, bl));
+	}
+
+	ctx.putImageData(imageData, 0, 0);
+}
+
+export async function captureCanvas(
+	el: HTMLElement,
+	photo: SharePhoto | null = null
+): Promise<Blob> {
 	await document.fonts.ready;
 
-	const blob = await toBlob(el, { pixelRatio: 2 });
-	if (!blob) throw new Error('Canvas capture returned nothing');
-	return blob;
+	const pixelRatio = 2;
+
+	if (!photo) {
+		const blob = await toBlob(el, { pixelRatio });
+		if (!blob) throw new Error('Canvas capture returned nothing');
+		return blob;
+	}
+
+	const stickerBlob = await toBlob(el, {
+		pixelRatio,
+		filter: (node) => !(node instanceof HTMLElement && 'photoLayer' in node.dataset)
+	});
+	if (!stickerBlob) throw new Error('Canvas capture returned nothing');
+
+	const stickerUrl = URL.createObjectURL(stickerBlob);
+	try {
+		const [bgImg, stickerImg] = await Promise.all([loadImage(photo.url), loadImage(stickerUrl)]);
+
+		const width = el.offsetWidth * pixelRatio || stickerImg.naturalWidth;
+		const height = el.offsetHeight * pixelRatio || stickerImg.naturalHeight;
+
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+		// Match CSS object-fit: cover + object-position + transform-origin + scale
+		const coverScale = Math.max(width / bgImg.naturalWidth, height / bgImg.naturalHeight);
+		const drawW = bgImg.naturalWidth * coverScale;
+		const drawH = bgImg.naturalHeight * coverScale;
+		const px = photo.x / 100;
+		const py = photo.y / 100;
+		const offsetX = (width - drawW) * px;
+		const offsetY = (height - drawH) * py;
+		const originX = width * px;
+		const originY = height * py;
+		const zoom = photo.zoom / 100;
+
+		const canFilter = supportsCanvasFilter(ctx);
+
+		ctx.save();
+		if (canFilter) {
+			ctx.filter = `brightness(${photo.brightness}%) contrast(${photo.contrast}%) saturate(${photo.saturation}%)`;
+		}
+		ctx.translate(originX, originY);
+		ctx.scale(zoom, zoom);
+		ctx.translate(-originX, -originY);
+		ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
+		ctx.restore();
+
+		if (!canFilter) {
+			applyImageAdjustments(ctx, width, height, photo);
+		}
+
+		ctx.drawImage(stickerImg, 0, 0, width, height);
+
+		const outBlob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+		if (!outBlob) throw new Error('Canvas capture returned nothing');
+		return outBlob;
+	} finally {
+		URL.revokeObjectURL(stickerUrl);
+	}
 }
 
 export function formatGpa(gpa: number | null, mode: ValueDisplay): string | null {

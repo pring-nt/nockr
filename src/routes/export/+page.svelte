@@ -94,6 +94,7 @@
 		backHref={selectedTermId ? `/?termId=${selectedTermId}` : '/'}
 		{fileName}
 		{canvasEl}
+		photo={config.background === 'photo' ? photo : null}
 	/>
 
 	<div class="flex flex-col gap-6 sm:gap-8 lg:grid lg:grid-cols-12">
