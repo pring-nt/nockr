@@ -188,7 +188,7 @@
 	}
 </script>
 
-<div class="relative flex h-full flex-col bg-background/20 backdrop-blur-md">
+<div class="relative flex h-full flex-col bg-background/20">
 	<!-- Top Bar / Header -->
 	<div
 		class={cn(
@@ -404,7 +404,7 @@
 					bind:value={newItemLabel}
 					maxlength={MAX_COURSE_NAME}
 					placeholder="Add a course..."
-					class="h-10 bg-background/40 text-xs backdrop-blur-xs md:h-8"
+					class="h-10 bg-background/40 text-xs md:h-8"
 				/>
 				<Button type="submit" size="sm" class="h-10 px-3 md:h-8 md:px-2.5" aria-label="Add course">
 					<Plus size={14} />

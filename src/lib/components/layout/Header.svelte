@@ -35,7 +35,7 @@
 </script>
 
 <header
-	class="relative z-30 flex h-14 w-full shrink-0 items-center justify-between border-b border-border/40 bg-background/50 px-3 backdrop-blur-md sm:px-6"
+	class="relative z-30 flex h-14 w-full shrink-0 items-center justify-between border-b border-border/40 bg-background/50 px-3 sm:px-6"
 >
 	<!-- Brand & Navigation -->
 	<div class="flex items-center gap-2.5 sm:gap-6">
