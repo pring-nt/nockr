@@ -156,7 +156,7 @@
 <div
 	class={cn(
 		'relative flex h-full max-h-full shrink-0 flex-col rounded-xl border p-3 shadow-xs transition-colors duration-150',
-		deck ? 'w-full' : 'w-70 backdrop-blur-md',
+		deck ? 'w-full' : 'w-70',
 		isHovered
 			? 'border-primary/60 bg-primary/10 shadow-lg ring-2 shadow-primary/5 ring-primary/40'
 			: 'border-border/50 bg-background/40',

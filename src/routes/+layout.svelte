@@ -52,7 +52,8 @@
 							'llvmpipe',
 							'software',
 							'basic render driver',
-							'mesa'
+							'softpipe',
+							'mesa offscreen'
 						];
 						if (softwareRenderers.some((sr) => renderer.includes(sr))) {
 							document.documentElement.classList.add('no-gpu');
