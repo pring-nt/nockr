@@ -536,6 +536,9 @@
 	}
 }
 
+/* Keep backdrop-filter off anything that stays on screen. It is redone every time the background
+   under it moves, which kept integrated GPUs at full load while the page sat idle. */
+
 /* =========================================
    AESTHETICS & ATMOSPHERIC AURORA
    ========================================= */
@@ -559,12 +562,22 @@
 		url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
 }
 
+/* A blur this wide has no detail to lose, so each blob is drawn at an eighth of its size with an
+   eighth of the blur and scaled back up. It looks the same and costs a small fraction. */
 .aurora-blob {
 	position: absolute;
-	filter: blur(100px);
 	opacity: 0.75;
-	will-change: transform, border-radius;
+	will-change: transform;
 	pointer-events: none;
+}
+
+.aurora-blob::before {
+	content: '';
+	position: absolute;
+	inset: 43.75%;
+	transform: scale(8);
+	filter: blur(12.5px);
+	border-radius: inherit;
 }
 
 /* Top Right Liquid Blob (Primary / Iris + Accent / Rose) */
@@ -573,6 +586,10 @@
 	height: 70vw;
 	top: -20vw;
 	right: -15vw;
+	border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
+}
+
+.aurora-blob-primary::before {
 	background: radial-gradient(
 		circle at center,
 		color-mix(in srgb, var(--primary) 28%, transparent) 0%,
@@ -580,7 +597,6 @@
 		color-mix(in srgb, var(--love) 10%, transparent) 70%,
 		transparent 85%
 	);
-	border-radius: 42% 58% 70% 30% / 45% 45% 55% 55%;
 }
 
 /* Bottom Left Liquid Blob (Foam + Pine + Subtle Gold) */
@@ -589,6 +605,10 @@
 	height: 65vw;
 	bottom: -20vw;
 	left: -15vw;
+	border-radius: 65% 35% 30% 70% / 55% 30% 70% 45%;
+}
+
+.aurora-blob-secondary::before {
 	background: radial-gradient(
 		circle at center,
 		color-mix(in srgb, var(--foam) 24%, transparent) 0%,
@@ -596,14 +616,11 @@
 		color-mix(in srgb, var(--gold) 8%, transparent) 75%,
 		transparent 90%
 	);
-	border-radius: 65% 35% 30% 70% / 55% 30% 70% 45%;
 }
 
 /* Glassmorphism Surface with Refraction Border */
 .glass {
 	background: color-mix(in srgb, var(--card) 65%, transparent);
-	backdrop-filter: blur(24px) saturate(180%);
-	-webkit-backdrop-filter: blur(24px) saturate(180%);
 	border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
 	box-shadow:
 		0 1px 0 0 color-mix(in srgb, var(--text) 18%, transparent) inset,
@@ -687,11 +704,8 @@
 	background-color: color-mix(in srgb, var(--subtle) 60%, transparent);
 }
 
-/* Prevent Blur Stacking: Disable blur on any element inside another blurred element */
-.glass .glass,
-[class*='backdrop-blur'] [class*='backdrop-blur'] {
-	backdrop-filter: none !important;
-	-webkit-backdrop-filter: none !important;
+/* A panel inside a panel takes a different tint so it stays visible */
+.glass .glass {
 	background: color-mix(in srgb, var(--overlay) 45%, transparent);
 }
 
@@ -737,8 +751,6 @@
 }
 
 .no-gpu .glass {
-	backdrop-filter: none !important;
-	-webkit-backdrop-filter: none !important;
 	background: var(--surface) !important;
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
 }

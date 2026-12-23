@@ -60,7 +60,9 @@ export function tween(node: HTMLElement, options: TweenOptions) {
 	};
 }
 
-/** Drifts the aurora blobs. Uses WAAPI so these never-ending loops run off the main thread. */
+const DRIFT_FPS = 15;
+
+/** Drifts the aurora blobs */
 export function auroraDrift(node: HTMLElement) {
 	if (isMotionReduced()) return;
 
@@ -98,8 +100,19 @@ export function auroraDrift(node: HTMLElement) {
 		})
 	];
 
+	// The drift is slow enough that stepping it a few times a second looks the same as every frame,
+	// and the page then only has to redraw that often while idle
+	const native = [first, second].flatMap((blob) => blob.getAnimations());
+	for (const animation of native) animation.pause();
+	const start = performance.now();
+	const timer = setInterval(() => {
+		const elapsed = performance.now() - start;
+		for (const animation of native) animation.currentTime = elapsed;
+	}, 1000 / DRIFT_FPS);
+
 	return {
 		destroy() {
+			clearInterval(timer);
 			for (const animation of animations) animation.cancel();
 		}
 	};
