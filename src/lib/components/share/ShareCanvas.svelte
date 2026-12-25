@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import type { ShareConfig } from '$lib/schemas';
 	import { SHARE_CANVAS_WIDTH, SHARE_FORMAT_HEIGHTS } from '$lib/constants';
-	import { getThemeStyles, type ShareData, type SharePhoto } from '$lib/logic/share';
+	import type { ShareData } from '$lib/logic/share';
+	import { photoFilter, type SharePhoto } from '$lib/logic/shareImage';
 	import { themeStore } from '$lib/stores/themeState';
 	import { THEMES } from '$lib/themes';
 	import { Target } from 'lucide-svelte';
@@ -39,17 +39,7 @@
 		onMove?: (stickerX: number, stickerY: number) => void;
 	} = $props();
 
-	let themeStyles = $state<Record<string, string>>({});
 	let contentHeight = $state(0);
-
-	$effect(() => {
-		const _activeTheme = $themeStore;
-		if (_activeTheme) {
-			tick().then(() => {
-				themeStyles = getThemeStyles();
-			});
-		}
-	});
 
 	let Layout = $derived(LAYOUTS[config.layout]);
 	let align = $derived(config.layouts[config.layout].align);
@@ -140,9 +130,7 @@
 				? `text-shadow: 0 1px 2px ${shadow(0.75)}, 0 2px 10px ${shadow(0.6)}, 0 6px 32px ${shadow(0.5)}`
 				: '',
 			`--ink-filter: ${config.shadowStrength > 0 ? `drop-shadow(0 2px 6px ${shadow(0.7)})` : 'none'}`,
-			config.highlight === 'none' ? '' : '--hero: var(--iris)',
-			// A picked theme comes from data-theme, so the site's values must not override it
-			...(config.theme === 'site' ? Object.entries(themeStyles).map(([k, v]) => `${k}:${v}`) : [])
+			config.highlight === 'none' ? '' : '--hero: var(--iris)'
 		]
 			.filter(Boolean)
 			.join(';')
@@ -165,7 +153,7 @@
 				alt=""
 				class="size-full object-cover"
 				style="object-position: {photo.x}% {photo.y}%; transform-origin: {photo.x}% {photo.y}%; transform: scale({photo.zoom /
-					100}); filter: brightness({photo.brightness}%) contrast({photo.contrast}%) saturate({photo.saturation}%);"
+					100}); filter: {photoFilter(photo)};"
 			/>
 		</div>
 	{/if}

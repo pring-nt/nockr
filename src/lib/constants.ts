@@ -46,23 +46,22 @@ export const DLSU_PRESET: UniversitySettings = {
 	latinHonorsNoFailPolicy: true
 };
 
+// Presets spread the closest one above, so only what a school does differently is listed
+
 export const UP_PRESET: UniversitySettings = {
+	...DLSU_PRESET,
 	mode: 'up',
 	gradeDirection: 'descending',
 	gradeMin: 1.0,
 	gradeMax: 5.0,
 	failingGrade: 5.0,
 	gradeStep: 0.25,
-	deansListEnabled: true,
-	deansListLabel: "Dean's List",
 	deansListMinUnits: 15,
 	deansListMinCourseGrade: 3.0,
 	deansListTiers: [
 		{ id: crypto.randomUUID(), label: 'University Scholar', lowerBound: 1.0, upperBound: 1.45 },
 		{ id: crypto.randomUUID(), label: 'College Scholar', lowerBound: 1.46, upperBound: 1.75 }
 	],
-	latinHonorsEnabled: true,
-	latinHonorsLabel: 'Latin Honors',
 	latinHonorsTiers: [
 		{ id: crypto.randomUUID(), label: 'Summa Cum Laude', lowerBound: 1.0, upperBound: 1.25 },
 		{ id: crypto.randomUUID(), label: 'Magna Cum Laude', lowerBound: 1.26, upperBound: 1.45 },
@@ -72,21 +71,11 @@ export const UP_PRESET: UniversitySettings = {
 };
 
 export const UST_PRESET: UniversitySettings = {
+	...UP_PRESET,
 	mode: 'ust',
-	gradeDirection: 'descending',
-	gradeMin: 1.0,
-	gradeMax: 5.0,
-	failingGrade: 5.0,
-	gradeStep: 0.25,
-	deansListEnabled: true,
-	deansListLabel: "Dean's List",
-	deansListMinUnits: 15,
-	deansListMinCourseGrade: 3.0,
 	deansListTiers: [
 		{ id: crypto.randomUUID(), label: "Dean's Lister", lowerBound: 1.0, upperBound: 1.75 }
 	],
-	latinHonorsEnabled: true,
-	latinHonorsLabel: 'Latin Honors',
 	latinHonorsTiers: [
 		{ id: crypto.randomUUID(), label: 'Summa Cum Laude', lowerBound: 1.0, upperBound: 1.2 },
 		{ id: crypto.randomUUID(), label: 'Magna Cum Laude', lowerBound: 1.21, upperBound: 1.45 },
@@ -96,29 +85,20 @@ export const UST_PRESET: UniversitySettings = {
 };
 
 export const ADMU_PRESET: UniversitySettings = {
+	...DLSU_PRESET,
 	mode: 'admu',
-	gradeDirection: 'ascending',
-	gradeMin: 0.0,
-	gradeMax: 4.0,
-	failingGrade: 0.0,
-	gradeStep: 0.5,
-	deansListEnabled: true,
-	deansListLabel: "Dean's List",
 	deansListMinUnits: 15,
 	deansListMinCourseGrade: 1.0, // Set to 1.0 (lowest passing grade, 'D')
 	deansListTiers: [
 		{ id: crypto.randomUUID(), label: 'First Honors', lowerBound: 3.7, upperBound: 4.0 },
 		{ id: crypto.randomUUID(), label: 'Second Honors', lowerBound: 3.35, upperBound: 3.699 }
 	],
-	latinHonorsEnabled: true,
-	latinHonorsLabel: 'Latin Honors',
 	latinHonorsTiers: [
 		{ id: crypto.randomUUID(), label: 'Summa Cum Laude', lowerBound: 3.87, upperBound: 4.0 },
 		{ id: crypto.randomUUID(), label: 'Magna Cum Laude', lowerBound: 3.7, upperBound: 3.869 },
 		{ id: crypto.randomUUID(), label: 'Cum Laude', lowerBound: 3.5, upperBound: 3.699 },
 		{ id: crypto.randomUUID(), label: 'Honorable Mention', lowerBound: 3.35, upperBound: 3.499 }
-	],
-	latinHonorsNoFailPolicy: true
+	]
 };
 
 export const UNIVERSITY_PRESETS = {

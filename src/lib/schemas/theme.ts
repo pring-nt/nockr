@@ -1,30 +1,8 @@
 import { z } from 'zod';
+import { THEME_NAMES } from '$lib/themes/list';
 import { hexColor } from './limits';
 
-export const ThemeNameSchema = z.enum([
-	'atom-one-dark',
-	'gruvbox-dark',
-	'gruvbox-light',
-	'rose-pine',
-	'rose-pine-dawn',
-	'catppuccin-mocha',
-	'catppuccin-latte',
-	'nord',
-	'dracula',
-	'tokyo-night',
-	'tokyo-light',
-	'solarized-dark',
-	'solarized-light',
-	'dlsu-green-dark',
-	'dlsu-green-light',
-	'admu-blue-dark',
-	'admu-blue-light',
-	'up-maroon-dark',
-	'up-maroon-light',
-	'ust-yellow-dark',
-	'ust-yellow-light',
-	'custom'
-]);
+export const ThemeNameSchema = z.enum(THEME_NAMES);
 
 export const CustomThemeSchema = z.object({
 	base: hexColor('#191724'),
@@ -49,6 +27,5 @@ export const ThemeSettingsSchema = z.object({
 	custom: CustomThemeSchema.optional()
 });
 
-export type ThemeName = z.infer<typeof ThemeNameSchema>;
 export type CustomTheme = z.infer<typeof CustomThemeSchema>;
 export type ThemeSettings = z.infer<typeof ThemeSettingsSchema>;

@@ -5,15 +5,39 @@
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
+	const EMAIL = 'natetrndd@gmail.com';
+
 	async function copyEmail() {
 		try {
-			await navigator.clipboard.writeText('natetrndd@gmail.com');
+			await navigator.clipboard.writeText(EMAIL);
 			toast.success('Email copied to clipboard');
 		} catch {
 			toast.error('Failed to copy email');
 		}
 	}
 </script>
+
+{#snippet contact(Icon: typeof Mail, label: string, value: string, href?: string)}
+	{@const ActionIcon = href ? ExternalLink : Copy}
+	<svelte:element
+		this={href ? 'a' : 'button'}
+		{...href
+			? { href, target: '_blank', rel: 'noopener noreferrer' }
+			: { type: 'button', onclick: copyEmail }}
+		class="flex w-full items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-sm transition-colors hover:border-primary/30 hover:bg-muted/60 sm:py-2.5"
+	>
+		<span class="flex min-w-0 items-center gap-3">
+			<Icon size={16} class="shrink-0 text-muted-foreground" />
+			<span class="flex min-w-0 flex-col">
+				<span class="text-[10px] text-muted-foreground">{label}</span>
+				<span class="truncate font-medium text-foreground">{value}</span>
+			</span>
+		</span>
+		<span class="ml-2 flex shrink-0 items-center text-xs text-muted-foreground">
+			<ActionIcon size={14} />
+		</span>
+	</svelte:element>
+{/snippet}
 
 <Dialog.Root bind:open>
 	<Dialog.Content
@@ -39,58 +63,14 @@
 					Have issues, concerns, or questions? Reach me here.
 				</p>
 				<div class="space-y-1.5">
-					<button
-						type="button"
-						onclick={copyEmail}
-						class="flex w-full items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-sm transition-colors hover:border-primary/30 hover:bg-muted/60 sm:py-2.5"
-					>
-						<span class="flex min-w-0 items-center gap-3">
-							<Mail size={16} class="shrink-0 text-muted-foreground" />
-							<span class="flex min-w-0 flex-col">
-								<span class="text-[10px] text-muted-foreground">Email</span>
-								<span class="truncate font-medium text-foreground">natetrndd@gmail.com</span>
-							</span>
-						</span>
-						<span class="ml-2 flex shrink-0 items-center text-xs text-muted-foreground">
-							<Copy size={14} />
-						</span>
-					</button>
-
-					<a
-						href="https://github.com/pring-nt"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm transition-colors hover:border-primary/30 hover:bg-muted/60 sm:py-2.5"
-					>
-						<span class="flex min-w-0 items-center gap-3">
-							<CodeXml size={16} class="shrink-0 text-muted-foreground" />
-							<span class="flex min-w-0 flex-col">
-								<span class="text-[10px] text-muted-foreground">GitHub</span>
-								<span class="truncate font-medium text-foreground">pring-nt</span>
-							</span>
-						</span>
-						<span class="ml-2 flex shrink-0 items-center text-xs text-muted-foreground">
-							<ExternalLink size={14} />
-						</span>
-					</a>
-
-					<a
-						href="https://www.instagram.com/_nate.pringles/"
-						target="_blank"
-						rel="noopener noreferrer"
-						class="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm transition-colors hover:border-primary/30 hover:bg-muted/60 sm:py-2.5"
-					>
-						<span class="flex min-w-0 items-center gap-3">
-							<AtSign size={16} class="shrink-0 text-muted-foreground" />
-							<span class="flex min-w-0 flex-col">
-								<span class="text-[10px] text-muted-foreground">Instagram</span>
-								<span class="truncate font-medium text-foreground">_nate.pringles</span>
-							</span>
-						</span>
-						<span class="ml-2 flex shrink-0 items-center text-xs text-muted-foreground">
-							<ExternalLink size={14} />
-						</span>
-					</a>
+					{@render contact(Mail, 'Email', EMAIL)}
+					{@render contact(CodeXml, 'GitHub', 'pring-nt', 'https://github.com/pring-nt')}
+					{@render contact(
+						AtSign,
+						'Instagram',
+						'_nate.pringles',
+						'https://www.instagram.com/_nate.pringles/'
+					)}
 				</div>
 			</div>
 

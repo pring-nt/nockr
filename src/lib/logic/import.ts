@@ -21,26 +21,25 @@ export type ImportResult =
 	| { status: 'empty'; message: string }
 	| { status: 'error'; message: string };
 
-interface RawRow {
+const PLANNED_STATUS = 'yet to register';
+const MAX_ARCHERSHUB_GRADE = 4;
+
+const StatusSchema = z.enum(['passed', 'failed', 'registered', 'credited', PLANNED_STATUS]);
+type Status = z.infer<typeof StatusSchema>;
+
+/** A course as it will be saved, along with what decides where it goes */
+interface RawRow extends Omit<Course, 'id'> {
 	term: string;
-	courseCode: string;
-	credits: number;
-	grade: number | null;
-	status: string;
-	type: CourseType;
-	result: CourseResult;
+	status: Status;
 	enrolled: boolean;
 }
 
-const PLANNED_STATUS = 'yet to register';
-const MAX_ARCHERSHUB_GRADE = 4;
-const INCLUDE_STATUSES = ['passed', 'failed', 'registered', 'credited', PLANNED_STATUS];
-
-const STATUS_RESULTS: Record<string, CourseResult> = {
+const STATUS_RESULTS: Record<Status, CourseResult> = {
 	passed: 'passed',
 	failed: 'failed',
 	credited: 'passed',
-	registered: 'pending'
+	registered: 'pending',
+	[PLANNED_STATUS]: 'pending'
 };
 
 /** The file Slottle writes from the same ArchersHub data, without the HTML table */
@@ -53,7 +52,7 @@ const SlottleExportSchema = z.object({
 			code: z.string(),
 			units: z.number(),
 			grade: z.string(),
-			status: z.enum(['passed', 'failed', 'credited', 'registered', PLANNED_STATUS]),
+			status: StatusSchema,
 			gradeHidden: z.boolean().optional(),
 			session: z.string().optional(),
 			uncounted: z.boolean().optional()
@@ -61,11 +60,14 @@ const SlottleExportSchema = z.object({
 	)
 });
 
+/** The export wraps some values in quotes so spreadsheets keep them as text */
+function stripQuotes(raw: string): string {
+	return raw.trim().replace(/^'+|'+$/g, '');
+}
+
 function parseGrade(raw: string): number | null {
-	const cleaned = raw.trim().replace(/^'+/, '').replace(/'+$/, '');
-	if (!cleaned || cleaned === '-') return null;
-	const num = parseFloat(cleaned);
-	return isNaN(num) ? null : num;
+	const grade = parseFloat(stripQuotes(raw));
+	return isNaN(grade) ? null : grade;
 }
 
 /** Orders "Trimester 2" before "Trimester 10", and "AY 2024-2025 Term 3" before the year after */
@@ -77,27 +79,40 @@ function compareTerms(a: string, b: string): number {
 	return index === -1 ? left.length - right.length : left[index] - (right[index] ?? 0);
 }
 
+/** What the ArchersHub table and Slottle's file both say about a course */
+interface RowSource {
+	term: string;
+	code: string;
+	units: number;
+	grade: string;
+	status: Status;
+	enrolled: boolean;
+	isGradeHidden?: boolean;
+	uncounted?: boolean;
+}
+
 function classifyCourse(
-	courseCode: string,
-	credits: number,
-	grade: number | null,
-	status: string,
-	isGradePending: boolean
+	{ code, units, status, uncounted }: RowSource,
+	isPassedWithoutGrade: boolean
 ): CourseType {
+	if (uncounted) return 'non-academic';
 	if (status === 'credited') return 'credited';
 
 	// 0-credit courses (SAS, LASARE, NSTP orientations) and pass/fail courses with no
 	// numeric grade (PASSED, E) carry no GPA weight. LCLS (Lasallian Studies 1/2/3) and
 	// NSTP have credits but are not counted toward GPA per DLSU policy
-	if (
-		credits === 0 ||
-		courseCode.startsWith('LCLS') ||
-		courseCode === 'LCLCSTOW' ||
-		courseCode.startsWith('NSTP')
-	) {
-		return 'non-academic';
-	}
-	return status === 'passed' && grade === null && !isGradePending ? 'non-academic' : 'graded';
+	const hasNoWeight = units === 0 || code === 'LCLCSTOW' || /^(LCLS|NSTP)/.test(code);
+	return hasNoWeight || isPassedWithoutGrade ? 'non-academic' : 'graded';
+}
+
+function toRow(source: RowSource, isGradePending: boolean): RawRow {
+	const { term, code, units, status, enrolled, isGradeHidden } = source;
+	const parsedGrade = parseGrade(source.grade);
+	const grade = status === 'failed' && !isGradeHidden ? (parsedGrade ?? 0) : parsedGrade;
+	const type = classifyCourse(source, status === 'passed' && grade === null && !isGradePending);
+	const result = type === 'graded' ? 'pending' : STATUS_RESULTS[status];
+
+	return { term, name: code, units: Math.round(units), grade, type, result, status, enrolled };
 }
 
 /** Sessions already taken come before the trimesters still to come */
@@ -107,16 +122,13 @@ function compareBoardTerms(a: string, b: string): number {
 }
 
 /** A wrong table should lose the odd row, never reach the store with values schemas reject */
-function isUsableRow(row: RawRow): boolean {
-	const hasValidGrade = row.grade === null || (row.grade >= 0 && row.grade <= MAX_ARCHERSHUB_GRADE);
-	return (
-		Boolean(row.courseCode) && hasValidGrade && row.credits >= 0 && row.credits <= MAX_COURSE_UNITS
-	);
+function isUsableRow({ name, grade, units }: RawRow): boolean {
+	const hasValidGrade = grade === null || (grade >= 0 && grade <= MAX_ARCHERSHUB_GRADE);
+	return Boolean(name) && hasValidGrade && units >= 0 && units <= MAX_COURSE_UNITS;
 }
 
 function parseHTMLTable(html: string): RawRow[] {
-	const parser = new DOMParser();
-	const doc = parser.parseFromString(html, 'text/html');
+	const doc = new DOMParser().parseFromString(html, 'text/html');
 	const rows = Array.from(doc.querySelectorAll('table tr'));
 
 	// Column order:
@@ -125,41 +137,24 @@ function parseHTMLTable(html: string): RawRow[] {
 	// [7] Grades | [8] Status
 	return rows.slice(1).flatMap((row) => {
 		const cells = Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim() ?? '');
-
 		if (cells.length < 9) return [];
 
-		const [sessionRaw, term, courseCodeRaw, , , creditsRaw, , gradesRaw, statusRaw] = cells;
+		const [sessionRaw, term, code, , , creditsRaw, , grade, statusRaw] = cells;
 
-		const status = statusRaw.trim().toLowerCase();
-		if (!INCLUDE_STATUSES.includes(status)) return [];
+		const { data: status } = StatusSchema.safeParse(statusRaw.toLowerCase());
+		if (!status) return [];
 
 		// Session is '-' for curriculum placeholders, so only real enrollments have an
 		// academic year here. Credited courses were never enrolled in, and planned ones are kept
 		// for the checklist
-		const session = sessionRaw.trim().replace(/^'+/, '').replace(/'+$/, '');
+		const session = stripQuotes(sessionRaw);
 		const enrolled = Boolean(session) && session !== '-';
 		if (!enrolled && status !== 'credited' && status !== PLANNED_STATUS) return [];
 
-		const credits = parseFloat(creditsRaw);
-		if (isNaN(credits)) return [];
+		const units = parseFloat(creditsRaw);
+		if (isNaN(units)) return [];
 
-		const courseCode = courseCodeRaw.trim();
-		const parsedGrade = parseGrade(gradesRaw);
-		const grade = status === 'failed' ? (parsedGrade ?? 0) : parsedGrade;
-		const type = classifyCourse(courseCode, credits, grade, status, false);
-
-		return [
-			{
-				term: term.trim(),
-				courseCode,
-				credits: Math.round(credits),
-				grade,
-				status,
-				type,
-				result: type === 'graded' ? 'pending' : STATUS_RESULTS[status],
-				enrolled
-			}
-		];
+		return [toRow({ term, code, units, grade, status, enrolled }, false)];
 	});
 }
 
@@ -177,66 +172,66 @@ function parseSlottleRows(json: string): RawRow[] {
 	};
 
 	return rows.map((row) => {
-		const courseCode = row.code.trim();
-		const parsedGrade = parseGrade(row.grade);
 		const isGradeHidden = row.gradeHidden === true;
-		const grade = row.status === 'failed' && !isGradeHidden ? (parsedGrade ?? 0) : parsedGrade;
-		// Passed with nothing in the grade column means the grade is not out yet, not pass/fail
-		const isGradePending = isGradeHidden || row.grade === '';
-		const type = row.uncounted
-			? 'non-academic'
-			: classifyCourse(courseCode, row.units, grade, row.status, isGradePending);
-
-		return {
-			term: termOf(row).trim(),
-			courseCode,
-			credits: Math.round(row.units),
-			grade,
-			status: row.status,
-			type,
-			result: type === 'graded' ? 'pending' : (STATUS_RESULTS[row.status] ?? 'pending'),
-			enrolled: row.status !== PLANNED_STATUS
-		};
+		return toRow(
+			{
+				...row,
+				term: termOf(row).trim(),
+				code: row.code.trim(),
+				enrolled: row.status !== PLANNED_STATUS,
+				isGradeHidden
+			},
+			// Passed with nothing in the grade column means the grade is not out yet, not pass/fail
+			isGradeHidden || row.grade === ''
+		);
 	});
 }
 
+/** Keeps one attempt per course and term, preferring an enrolled one and then a graded one */
 function deduplicateRows(rows: RawRow[]): RawRow[] {
 	const seen = new Map<string, RawRow>();
 	const rank = (row: RawRow) => (row.enrolled ? 2 : 0) + (row.grade !== null ? 1 : 0);
 
 	for (const row of rows) {
-		const key = `${row.term}::${row.courseCode}`;
+		const key = `${row.term}::${row.name}`;
 		const existing = seen.get(key);
-
-		if (!existing || rank(row) > rank(existing)) {
-			seen.set(key, row);
-		}
+		if (!existing || rank(row) > rank(existing)) seen.set(key, row);
 	}
 
 	return Array.from(seen.values());
 }
 
-function toCourse(row: RawRow): Course {
-	return {
-		id: crypto.randomUUID(),
-		name: row.courseCode,
-		units: row.credits,
-		grade: row.grade,
-		type: row.type,
-		result: row.result
-	};
+function groupByTerm(rows: RawRow[], compare: (a: string, b: string) => number): RawRow[][] {
+	const groups = new Map<string, RawRow[]>();
+	for (const row of rows) {
+		const group = groups.get(row.term);
+		if (group) group.push(row);
+		else groups.set(row.term, [row]);
+	}
+
+	return Array.from(groups.entries())
+		.sort(([a], [b]) => compare(a, b))
+		.map(([, group]) => group);
+}
+
+/**
+ * Slottle's file mirrors its board, so current and planned courses stay in their own terms. The
+ * ArchersHub table has no dates for them, so registered courses go in one term after the rest.
+ */
+function arrangeTerms(taken: RawRow[], usable: RawRow[], isSlottle: boolean): RawRow[][] {
+	if (isSlottle) return groupByTerm(usable, compareBoardTerms);
+
+	const completed = taken.filter((r) => r.status !== 'registered');
+	const registered = taken.filter((r) => r.status === 'registered');
+	const groups = groupByTerm(completed, compareTerms);
+	return registered.length > 0 ? [...groups, registered] : groups;
 }
 
 /** The rest of the curriculum, once per course code even when the export repeats a row */
 function toChecklistSeeds(rows: RawRow[]): ChecklistSeed[] {
 	const planned = rows.filter((r) => r.status === PLANNED_STATUS);
-	const seen = new Map(planned.map((r) => [r.courseCode, r]));
-
-	return Array.from(seen.values()).map((r) => ({
-		label: r.courseCode,
-		units: r.credits,
-		type: r.type
-	}));
+	const seen = new Map(planned.map((r) => [r.name, r]));
+	return Array.from(seen.values(), ({ name, units, type }) => ({ label: name, units, type }));
 }
 
 export async function parseGradeExport(file: File): Promise<ImportResult> {
@@ -269,36 +264,13 @@ export async function parseGradeExport(file: File): Promise<ImportResult> {
 			};
 		}
 
-		// Slottle's file mirrors its board, so current and planned courses stay in their own terms.
-		// The ArchersHub table has no dates for them, so registered courses go after the rest
-		const completedRows = isSlottle ? raw : rows.filter((r) => r.status !== 'registered');
-		const registeredRows = isSlottle ? [] : rows.filter((r) => r.status === 'registered');
+		const terms = arrangeTerms(rows, raw, isSlottle).map((courses, index) => ({
+			id: crypto.randomUUID(),
+			name: `Term ${index + 1}`,
+			courses: courses.map((row) => ({ ...row, id: crypto.randomUUID() }))
+		}));
 
-		// Group completed courses by original term name
-		const termMap = new Map<string, RawRow[]>();
-		for (const row of completedRows) {
-			if (!termMap.has(row.term)) termMap.set(row.term, []);
-			termMap.get(row.term)!.push(row);
-		}
-
-		// Sort and label completed terms
-		const terms: Term[] = Array.from(termMap.entries())
-			.sort(([a], [b]) => (isSlottle ? compareBoardTerms(a, b) : compareTerms(a, b)))
-			.map(([, termRows], index) => ({
-				id: crypto.randomUUID(),
-				name: `Term ${index + 1}`,
-				courses: termRows.map(toCourse)
-			}));
-
-		// Append registered courses in their own sequential term with blank (null) grades
-		if (registeredRows.length > 0) {
-			terms.push({
-				id: crypto.randomUUID(),
-				name: `Term ${terms.length + 1}`,
-				courses: registeredRows.map(toCourse)
-			});
-		}
-
+		// The schema also drops the fields that only sorted the rows
 		const parsedTerms = z.array(TermSchema).safeParse(terms);
 		if (!parsedTerms.success) {
 			return { status: 'error', message: 'Some courses in that file could not be read.' };

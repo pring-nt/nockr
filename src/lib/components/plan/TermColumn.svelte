@@ -1,113 +1,45 @@
 <script lang="ts">
-	import { MAX_TERM_NAME } from '$lib/schemas';
 	import { tick, untrack } from 'svelte';
-	import {
-		dndzone,
-		dragHandle,
-		SHADOW_ITEM_MARKER_PROPERTY_NAME,
-		type DndEvent
-	} from 'svelte-dnd-action';
-	import { appStore } from '$lib/stores/appState';
-	import { placeChecklistItem, type ChecklistDragItem } from '$lib/logic/checklist';
-	import { removeTerm } from '$lib/logic/terms';
-	import { CourseSchema, type Term, type Course } from '$lib/schemas';
-	import {
-		computeTGPA,
-		computeTermAttemptedUnits,
-		computeTermNonGpaUnits,
-		computeTermTotalUnits,
-		computeTermUnitsEarned
-	} from '$lib/logic/gpa';
+	import { dndzone, dragHandle, type DndEvent } from 'svelte-dnd-action';
+	import type { ChecklistDragItem } from '$lib/logic/checklist';
+	import { computeTGPA } from '$lib/logic/gpa';
+	import type { Term, Course } from '$lib/schemas';
 	import CourseCard from '$lib/components/plan/CourseCard.svelte';
+	import { focusElement } from '$lib/components/term/courseField';
+	import { addCourse, deleteTerm, updateCourses } from '$lib/components/term/termEdits';
 	import TermMenu from '$lib/components/term/TermMenu.svelte';
+	import TermName from '$lib/components/term/TermName.svelte';
+	import TermUnits from '$lib/components/term/TermUnits.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import { GripVertical, Plus } from 'lucide-svelte';
 	import { cn } from '$lib/utils.js';
+	import { placeItem } from './checklistEdits';
+	import { isShadowItem, ZONE_DEFAULTS } from './dragDrop';
 
 	let { term, deck = false }: { term: Term; deck?: boolean } = $props();
 
-	let settings = $derived($appStore.universitySettings);
 	let localCourses = $state<Course[]>(untrack(() => [...term.courses]));
-	let isEditingTerm = $state(false);
-	let termNameEdit = $state(untrack(() => term.name));
+	let termName = $state<TermName>();
 	let isHovered = $state(false);
 	let isDndActive = $state(false);
 	let isDragOrigin = false;
 	let dropZoneRef = $state<HTMLElement | null>(null);
 
 	$effect(() => {
-		if (!isDndActive) {
-			localCourses = [...term.courses];
-		}
-		termNameEdit = term.name;
+		if (!isDndActive) localCourses = [...term.courses];
 	});
 
 	let tgpa = $derived(computeTGPA(term));
-	let totalUnits = $derived(computeTermTotalUnits(term));
-	let nonGpaUnits = $derived(computeTermNonGpaUnits(term));
-	let attemptedUnits = $derived(computeTermAttemptedUnits(term));
-	let earnedUnits = $derived(computeTermUnitsEarned(term, settings));
-
-	function isShadowItem(item: Course): boolean {
-		return Boolean((item as Record<string, unknown>)[SHADOW_ITEM_MARKER_PROPERTY_NAME]);
-	}
 
 	function isChecklistItem(item: Course): boolean {
 		return 'fromChecklist' in item;
 	}
 
-	function startEditing() {
-		termNameEdit = term.name;
-		isEditingTerm = true;
-	}
-
-	function commitRename() {
-		if (termNameEdit.trim()) {
-			appStore.update((state) => ({
-				...state,
-				terms: state.terms.map((t) => (t.id === term.id ? { ...t, name: termNameEdit.trim() } : t))
-			}));
-		}
-		isEditingTerm = false;
-	}
-
-	function focusOnMount(node: HTMLElement) {
-		node.focus();
-	}
-
-	function deleteTerm() {
-		appStore.update((state) => ({
-			...state,
-			terms: removeTerm(state.terms, term.id)
-		}));
-	}
-
-	function addCourse(focusNew = true) {
-		const newId = crypto.randomUUID();
-		appStore.update((state) => ({
-			...state,
-			terms: state.terms.map((t) =>
-				t.id === term.id
-					? {
-							...t,
-							courses: [...t.courses, CourseSchema.parse({ id: newId })]
-						}
-					: t
-			)
-		}));
-
-		tick().then(() => {
-			if (dropZoneRef) {
-				dropZoneRef.scrollTop = dropZoneRef.scrollHeight;
-			}
-			if (focusNew) {
-				const input =
-					document.getElementById(`course-${newId}-name`) ??
-					document.getElementById(`plan-course-${newId}-name`);
-				input?.focus();
-			}
-		});
+	async function addAndFocusCourse() {
+		const id = addCourse(term.id);
+		await tick();
+		if (dropZoneRef) dropZoneRef.scrollTop = dropZoneRef.scrollHeight;
+		focusElement(`plan-course-${id}-name`);
 	}
 
 	function handleConsider(e: CustomEvent<DndEvent<Course>>) {
@@ -128,28 +60,16 @@
 		isDndActive = false;
 		isDragOrigin = false;
 
-		const dropIndex = e.detail.items.findIndex(isChecklistItem);
-		if (dropIndex !== -1) {
-			const dropped = e.detail.items[dropIndex] as unknown as ChecklistDragItem;
-			localCourses = e.detail.items.filter((item) => !isChecklistItem(item));
-			appStore.update((state) => ({
-				...state,
-				terms: placeChecklistItem(
-					state.terms,
-					dropped,
-					term.id,
-					state.universitySettings,
-					dropIndex
-				)
-			}));
+		const { items } = e.detail;
+		const dropIndex = items.findIndex(isChecklistItem);
+		if (dropIndex === -1) {
+			localCourses = items;
+			updateCourses(term.id, () => items);
 			return;
 		}
 
-		localCourses = e.detail.items;
-		appStore.update((state) => ({
-			...state,
-			terms: state.terms.map((t) => (t.id === term.id ? { ...t, courses: e.detail.items } : t))
-		}));
+		localCourses = items.filter((item) => !isChecklistItem(item));
+		placeItem(items[dropIndex] as unknown as ChecklistDragItem, term.id, dropIndex);
 	}
 </script>
 
@@ -178,69 +98,30 @@
 			{/if}
 
 			<div class="min-w-0 flex-1">
-				{#if isEditingTerm}
-					<input
-						class="w-full border-b border-primary bg-transparent text-sm font-semibold text-foreground focus:outline-none"
-						bind:value={termNameEdit}
-						maxlength={MAX_TERM_NAME}
-						onblur={commitRename}
-						onkeydown={(e) => e.key === 'Enter' && commitRename()}
-						use:focusOnMount
-					/>
-				{:else}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							{#snippet child({ props })}
-								<button
-									{...props}
-									class="cursor-pointer truncate text-left text-sm font-semibold text-foreground transition-colors hover:text-primary"
-									ondblclick={startEditing}
-								>
-									{term.name}
-								</button>
-							{/snippet}
-						</Tooltip.Trigger>
-						<Tooltip.Content>
-							<p>Double-click to rename</p>
-						</Tooltip.Content>
-					</Tooltip.Root>
-				{/if}
+				<TermName bind:this={termName} {term} class="text-sm" resetOnTermChange />
 			</div>
 
 			<TermMenu
-				termId={term.id}
-				termName={term.name}
+				{term}
 				triggerClass="h-8 w-8 md:h-6 md:w-6"
-				onRename={startEditing}
-				onDelete={deleteTerm}
+				onRename={() => termName?.startEditing()}
+				onDelete={() => deleteTerm(term.id)}
 			/>
 		</div>
 
-		<p class="mt-1 font-mono text-[11px] text-muted-foreground">
-			{#if attemptedUnits > 0 && earnedUnits < attemptedUnits}
-				<span class="text-destructive" title="{attemptedUnits - earnedUnits} units failed">
-					{earnedUnits}/{totalUnits} earned
-				</span>
-			{:else}
-				{totalUnits} {totalUnits === 1 ? 'unit' : 'units'}
-			{/if}
-			{#if nonGpaUnits > 0}
-				<span title="Not counted in GPA or degree units">· +{nonGpaUnits} non-GPA</span>
-			{/if}
+		<TermUnits {term} class="mt-1">
 			{#if tgpa !== null}
 				<span class="text-foreground">· TGPA {tgpa.toFixed(3)}</span>
 			{/if}
-		</p>
+		</TermUnits>
 	</div>
 
 	<!-- Draggable Drop Zone -->
 	<div
 		bind:this={dropZoneRef}
 		use:dndzone={{
+			...ZONE_DEFAULTS,
 			items: localCourses,
-			flipDurationMs: 0,
-			morphDisabled: true,
-			dropTargetStyle: {},
 			delayTouchStart: 350
 		}}
 		onconsider={handleConsider}
@@ -255,7 +136,7 @@
 						style="visibility: visible !important; opacity: 1 !important;"
 					></div>
 				{:else}
-					<CourseCard {course} termId={term.id} {settings} onNavigate={() => addCourse(true)} />
+					<CourseCard {course} termId={term.id} onNavigate={addAndFocusCourse} />
 				{/if}
 			</div>
 		{/each}
@@ -275,7 +156,7 @@
 		variant="outline"
 		size="sm"
 		class="mt-3 w-full shrink-0 gap-1.5 border-dashed bg-background/30 text-xs text-muted-foreground hover:bg-background/60 hover:text-foreground"
-		onclick={() => addCourse(true)}
+		onclick={addAndFocusCourse}
 	>
 		<Plus size={14} /> Add Course
 	</Button>

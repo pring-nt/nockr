@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
+	import { TooltipButton } from '$lib/components/ui/tooltip-button/index.js';
 	import {
 		SlidersHorizontal,
 		Target,
@@ -12,7 +11,8 @@
 		CircleQuestionMark,
 		Info
 	} from 'lucide-svelte';
-	import MobileHeaderMenu from '$lib/components/layout/MobileHeaderMenu.svelte';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
+	import IconMenu from '$lib/components/term/IconMenu.svelte';
 	import GettingStartedModal from '$lib/components/layout/GettingStartedModal.svelte';
 	import AboutModal from '$lib/components/layout/AboutModal.svelte';
 	import { appStore } from '$lib/stores/appState';
@@ -21,18 +21,57 @@
 
 	let gettingStartedOpen = $state(false);
 	let aboutOpen = $state(false);
+	let isSettingsPage = $derived(page.url.pathname.startsWith('/settings'));
+
+	const secondaryActions = [
+		{
+			label: 'Export Card',
+			tooltip: 'Export academic summary',
+			Icon: Share2,
+			path: '/export' as const
+		},
+		{
+			label: 'Getting Started',
+			tooltip: 'Getting started',
+			Icon: CircleQuestionMark,
+			onclick: () => (gettingStartedOpen = true)
+		},
+		{
+			label: 'About Nockr',
+			tooltip: 'About Nockr',
+			Icon: Info,
+			onclick: () => (aboutOpen = true)
+		}
+	];
+	const menuItemClass = 'flex cursor-pointer items-center gap-2.5 text-xs';
 
 	$effect(() => {
-		if (!$appStore.ui.hasSeenOnboarding) {
-			// Someone arriving from Slottle came to import, so the guide would only be in the way
-			gettingStartedOpen = $slottleHandoff === null;
-			appStore.update((state) => ({
-				...state,
-				ui: { ...state.ui, hasSeenOnboarding: true }
-			}));
-		}
+		if ($appStore.ui.hasSeenOnboarding) return;
+		// Someone arriving from Slottle came to import, so the guide would only be in the way
+		gettingStartedOpen = $slottleHandoff === null;
+		appStore.update((state) => ({ ...state, ui: { ...state.ui, hasSeenOnboarding: true } }));
 	});
 </script>
+
+{#snippet navPill(path: '/' | '/plan', label: string, Icon: typeof Info, isCurrent: boolean)}
+	<a
+		href={resolve(path)}
+		class={cn(
+			'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5',
+			isCurrent
+				? 'bg-background text-foreground shadow-xs'
+				: 'text-muted-foreground hover:text-foreground'
+		)}
+	>
+		<Icon size={13} />
+		<span class="hidden sm:inline">{label}</span>
+	</a>
+{/snippet}
+
+{#snippet menuItemContent(label: string, Icon: typeof Info)}
+	<Icon size={14} class="text-muted-foreground" />
+	<span>{label}</span>
+{/snippet}
 
 <header
 	class="relative z-30 flex h-14 w-full shrink-0 items-center justify-between border-b border-border/40 bg-background/50 px-3 sm:px-6"
@@ -55,30 +94,8 @@
 
 		<!-- Navigation Pills -->
 		<nav class="flex items-center gap-0.5 rounded-lg border border-border/40 bg-muted/30 p-1">
-			<a
-				href={resolve('/')}
-				class={cn(
-					'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5',
-					page.url.pathname === '/'
-						? 'bg-background text-foreground shadow-xs'
-						: 'text-muted-foreground hover:text-foreground'
-				)}
-			>
-				<LayoutDashboard size={13} />
-				<span class="hidden sm:inline">Overview</span>
-			</a>
-			<a
-				href={resolve('/plan')}
-				class={cn(
-					'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5',
-					page.url.pathname.startsWith('/plan')
-						? 'bg-background text-foreground shadow-xs'
-						: 'text-muted-foreground hover:text-foreground'
-				)}
-			>
-				<Calendar size={13} />
-				<span class="hidden sm:inline">Plan</span>
-			</a>
+			{@render navPill('/', 'Overview', LayoutDashboard, page.url.pathname === '/')}
+			{@render navPill('/plan', 'Plan', Calendar, page.url.pathname.startsWith('/plan'))}
 		</nav>
 	</div>
 
@@ -86,104 +103,66 @@
 	<div class="flex items-center gap-1 sm:gap-1.5">
 		<!-- Desktop Secondary Actions -->
 		<div class="hidden items-center gap-1 sm:flex">
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							href={resolve('/export')}
-							variant="ghost"
-							size="icon"
-							aria-label="Export Card"
-							class="h-8 w-8 text-muted-foreground transition-all duration-200 hover:bg-muted/50 hover:text-foreground"
-						>
-							<Share2 size={16} />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content side="bottom">
-					<p>Export academic summary</p>
-				</Tooltip.Content>
-			</Tooltip.Root>
-
-			<!-- Getting Started -->
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon"
-							onclick={() => (gettingStartedOpen = true)}
-							aria-label="Getting Started"
-							class="h-8 w-8 text-muted-foreground transition-all duration-200 hover:bg-muted/50 hover:text-foreground"
-						>
-							<CircleQuestionMark size={16} />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content side="bottom">
-					<p>Getting started</p>
-				</Tooltip.Content>
-			</Tooltip.Root>
-
-			<!-- About -->
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="icon"
-							onclick={() => (aboutOpen = true)}
-							aria-label="About Nockr"
-							class="h-8 w-8 text-muted-foreground transition-all duration-200 hover:bg-muted/50 hover:text-foreground"
-						>
-							<Info size={16} />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content side="bottom">
-					<p>About Nockr</p>
-				</Tooltip.Content>
-			</Tooltip.Root>
+			{#each secondaryActions as { label, tooltip, Icon, path, onclick } (label)}
+				<TooltipButton
+					{tooltip}
+					side="bottom"
+					href={path ? resolve(path) : undefined}
+					{onclick}
+					variant="ghost"
+					size="icon"
+					aria-label={label}
+					class="h-8 w-8 text-muted-foreground transition-all duration-200 hover:bg-muted/50 hover:text-foreground"
+				>
+					<Icon size={16} />
+				</TooltipButton>
+			{/each}
 		</div>
 
 		<!-- Mobile Overflow Dropdown -->
 		<div class="flex items-center gap-1 sm:hidden">
-			<MobileHeaderMenu
-				onGettingStarted={() => (gettingStartedOpen = true)}
-				onAbout={() => (aboutOpen = true)}
-			/>
+			<IconMenu
+				label="More options"
+				iconSize={16}
+				triggerClass="h-8 w-8 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+				align="end"
+				class="w-52"
+			>
+				{#each secondaryActions as { label, Icon, path, onclick } (label)}
+					{#if path}
+						<DropdownMenu.Item class={menuItemClass}>
+							{#snippet child({ props })}
+								<a {...props} href={resolve(path)}>{@render menuItemContent(label, Icon)}</a>
+							{/snippet}
+						</DropdownMenu.Item>
+						<DropdownMenu.Separator />
+					{:else}
+						<DropdownMenu.Item {onclick} class={menuItemClass}>
+							{@render menuItemContent(label, Icon)}
+						</DropdownMenu.Item>
+					{/if}
+				{/each}
+			</IconMenu>
 		</div>
 
 		<div class="mx-0.5 h-4 w-px bg-border/60 sm:mx-1"></div>
 
-		<!-- Settings -->
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						href={resolve('/settings')}
-						variant="outline"
-						size="sm"
-						aria-label="Settings"
-						aria-current={page.url.pathname.startsWith('/settings') ? 'page' : undefined}
-						class={cn(
-							'h-8 gap-1.5 border-border/60 px-2 text-xs transition-all duration-200 hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring sm:px-3',
-							page.url.pathname.startsWith('/settings') ? 'bg-muted/60' : 'bg-background/50'
-						)}
-					>
-						<SlidersHorizontal size={14} />
-						<span class="hidden font-medium sm:inline">Settings</span>
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content side="bottom">
-				<p>Themes, university, and data</p>
-			</Tooltip.Content>
-		</Tooltip.Root>
+		<TooltipButton
+			tooltip="Themes, university, and data"
+			side="bottom"
+			href={resolve('/settings')}
+			variant="outline"
+			size="sm"
+			aria-label="Settings"
+			aria-current={isSettingsPage ? 'page' : undefined}
+			class={cn(
+				'h-8 gap-1.5 border-border/60 px-2 text-xs transition-all duration-200 hover:bg-muted/50 focus-visible:ring-1 focus-visible:ring-ring sm:px-3',
+				isSettingsPage ? 'bg-muted/60' : 'bg-background/50'
+			)}
+		>
+			<SlidersHorizontal size={14} />
+			<span class="hidden font-medium sm:inline">Settings</span>
+		</TooltipButton>
 	</div>
 </header>
 

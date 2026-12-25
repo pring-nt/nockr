@@ -1,7 +1,5 @@
 import { animate, cleanInlineStyles, stagger, waapi, type JSAnimation } from 'animejs';
 
-const ENTER = { opacity: { from: 0 }, translateY: { from: 10 }, duration: 280, ease: 'outCubic' };
-
 /**
  * The `.no-gpu` CSS rule only shortens CSS animations, so anything driven from JS has to ask here.
  * Check this before starting an animation, and jump straight to the end state when it is true.
@@ -14,24 +12,29 @@ export function isMotionReduced(): boolean {
 	);
 }
 
-/** Fades an element up as it mounts */
-export function enter(node: HTMLElement) {
+/** The first target starts right away, so a single element has no delay */
+function fadeUp(targets: HTMLElement | HTMLCollection) {
 	if (isMotionReduced()) return;
 
-	const animation = animate(node, { ...ENTER, onComplete: (self) => cleanInlineStyles(self) });
-	return { destroy: () => animation.cancel() };
-}
-
-/** Fades an element's children up one after another as it mounts */
-export function enterStagger(node: HTMLElement) {
-	if (isMotionReduced()) return;
-
-	const animation = animate(node.children, {
-		...ENTER,
+	const animation = animate(targets, {
+		opacity: { from: 0 },
+		translateY: { from: 10 },
+		duration: 280,
+		ease: 'outCubic',
 		delay: stagger(40),
 		onComplete: (self) => cleanInlineStyles(self)
 	});
 	return { destroy: () => animation.cancel() };
+}
+
+/** Fades an element up as it mounts */
+export function enter(node: HTMLElement) {
+	return fadeUp(node);
+}
+
+/** Fades an element's children up one after another as it mounts */
+export function enterStagger(node: HTMLElement) {
+	return fadeUp(node.children);
 }
 
 interface TweenOptions {

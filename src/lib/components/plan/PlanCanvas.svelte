@@ -1,32 +1,25 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import {
-		dragHandleZone,
-		SHADOW_ITEM_MARKER_PROPERTY_NAME,
-		type DndEvent
-	} from 'svelte-dnd-action';
+	import { dragHandleZone, type DndEvent } from 'svelte-dnd-action';
 	import { appStore } from '$lib/stores/appState';
 	import { renumberTerms } from '$lib/logic/terms';
 	import type { Term } from '$lib/schemas';
 	import TermColumn from '$lib/components/plan/TermColumn.svelte';
-	import TermReorderDialog from '$lib/components/term/TermReorderDialog.svelte';
+	import { addTerm, updateTerms } from '$lib/components/term/termEdits';
+	import TermReorderButton from '$lib/components/term/TermReorderButton.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { ArrowLeftRight, Plus } from 'lucide-svelte';
+	import { isShadowItem, matchOrder, ZONE_DEFAULTS } from './dragDrop';
 	import { smoothScroll, type SmoothScrollController } from '$lib/actions/smoothScroll';
 
 	let scroller: SmoothScrollController | null = null;
 	let localTerms = $state<Term[]>(untrack(() => [...$appStore.terms]));
 	let isDragging = $state(false);
-	let isReorderOpen = $state(false);
 
 	$effect(() => {
 		const terms = $appStore.terms;
 		if (!isDragging) localTerms = [...terms];
 	});
-
-	function isShadowItem(term: Term): boolean {
-		return Boolean((term as Record<string, unknown>)[SHADOW_ITEM_MARKER_PROPERTY_NAME]);
-	}
 
 	function handleConsider(e: CustomEvent<DndEvent<Term>>) {
 		isDragging = true;
@@ -35,30 +28,13 @@
 
 	function handleFinalize(e: CustomEvent<DndEvent<Term>>) {
 		isDragging = false;
-		const order = e.detail.items.map((term) => term.id);
-		localTerms = e.detail.items;
-		appStore.update((state) => ({
-			...state,
-			terms: renumberTerms(
-				[...state.terms].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
-			)
-		}));
+		const dropped = e.detail.items;
+		localTerms = dropped;
+		updateTerms((terms) => renumberTerms(matchOrder(terms, dropped)));
 	}
 
-	async function addTerm() {
-		const newId = crypto.randomUUID();
-		appStore.update((state) => ({
-			...state,
-			terms: [
-				...state.terms,
-				{
-					id: newId,
-					name: `Term ${state.terms.length + 1}`,
-					courses: []
-				}
-			]
-		}));
-
+	async function addAndShowTerm() {
+		addTerm();
 		await tick();
 		requestAnimationFrame(() => {
 			scroller?.scrollTo(Infinity);
@@ -73,11 +49,9 @@
 	<div class="flex h-full gap-3 sm:gap-4" style="width: max-content">
 		<div
 			use:dragHandleZone={{
+				...ZONE_DEFAULTS,
 				items: localTerms,
-				type: 'plan-term',
-				flipDurationMs: 0,
-				morphDisabled: true,
-				dropTargetStyle: {}
+				type: 'plan-term'
 			}}
 			onconsider={handleConsider}
 			onfinalize={handleFinalize}
@@ -99,23 +73,18 @@
 		<div class="flex h-full w-50 shrink-0 flex-col items-stretch gap-2">
 			<Button
 				variant="outline"
-				onclick={addTerm}
+				onclick={addAndShowTerm}
 				class="h-12 w-full gap-2 border-dashed text-muted-foreground hover:text-foreground"
 			>
 				<Plus size={16} /> Add Term
 			</Button>
 
-			{#if $appStore.terms.length > 1}
-				<Button
-					variant="ghost"
-					onclick={() => (isReorderOpen = true)}
-					class="h-9 w-full gap-2 text-xs text-muted-foreground hover:text-foreground"
-				>
-					<ArrowLeftRight size={14} /> Reorder Terms
-				</Button>
-			{/if}
+			<TermReorderButton
+				variant="ghost"
+				class="h-9 w-full gap-2 text-xs text-muted-foreground hover:text-foreground"
+			>
+				<ArrowLeftRight size={14} /> Reorder Terms
+			</TermReorderButton>
 		</div>
 	</div>
 </main>
-
-<TermReorderDialog bind:open={isReorderOpen} />

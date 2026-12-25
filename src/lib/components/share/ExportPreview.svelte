@@ -6,12 +6,19 @@
 		SHARE_FORMAT_HEIGHTS,
 		type PreviewBackdrop
 	} from '$lib/constants';
-	import type { ShareData, SharePhoto } from '$lib/logic/share';
+	import type { ShareData } from '$lib/logic/share';
+	import type { SharePhoto } from '$lib/logic/shareImage';
 	import { shareStore } from '$lib/stores/shareState';
 	import { Button } from '$lib/components/ui/button';
 	import { Maximize, RotateCcw, ZoomIn, ZoomOut } from 'lucide-svelte';
 	import ShareCanvas from './ShareCanvas.svelte';
 	import SharePreviewViewer from './SharePreviewViewer.svelte';
+
+	const MIN_ZOOM = 0.5;
+	const MAX_ZOOM = 3;
+	const ZOOM_STEP = 0.25;
+	const FIT_MARGIN = 48;
+	const MIN_FIT_SIZE = 100;
 
 	let {
 		config,
@@ -42,29 +49,27 @@
 	// User Zoom Control State (1 = Fit to view)
 	let userZoom = $state(1);
 
-	function zoomIn() {
-		userZoom = Math.min(3, +(userZoom + 0.25).toFixed(2));
-	}
-
-	function zoomOut() {
-		userZoom = Math.max(0.5, +(userZoom - 0.25).toFixed(2));
-	}
-
-	function resetZoom() {
-		userZoom = 1;
+	function zoomBy(change: number) {
+		userZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, userZoom + change));
 	}
 
 	// Base scale to fit container bounds
 	let baseScale = $derived.by(() => {
 		if (!containerWidth || !containerHeight || !dimensions.height) return 0.5;
-		const availableW = Math.max(100, containerWidth - 48);
-		const availableH = Math.max(100, containerHeight - 48);
+		const availableW = Math.max(MIN_FIT_SIZE, containerWidth - FIT_MARGIN);
+		const availableH = Math.max(MIN_FIT_SIZE, containerHeight - FIT_MARGIN);
 		return Math.min(availableW / dimensions.width, availableH / dimensions.height);
 	});
 
 	// Final combined scale
 	let effectiveScale = $derived(baseScale * userZoom);
 </script>
+
+{#snippet tool(title: string, Icon: typeof Maximize, onclick: () => void, disabled = false)}
+	<Button variant="ghost" size="icon" class="size-7 border-none" {onclick} {disabled} {title}>
+		<Icon class="size-3.5" />
+	</Button>
+{/snippet}
 
 <!-- Live Canvas Preview Target -->
 <div
@@ -114,56 +119,17 @@
 	<div
 		class="absolute right-3 bottom-3 z-10 hidden items-center gap-1 rounded-lg border border-border/40 bg-(--surface)/90 p-1 text-(--text) shadow-md backdrop-blur-xs sm:flex"
 	>
-		<Button
-			variant="ghost"
-			size="icon"
-			class="size-7 border-none"
-			onclick={zoomOut}
-			disabled={userZoom <= 0.5}
-			title="Zoom Out"
-		>
-			<ZoomOut class="size-3.5" />
-		</Button>
-
+		{@render tool('Zoom Out', ZoomOut, () => zoomBy(-ZOOM_STEP), userZoom <= MIN_ZOOM)}
 		<button
-			onclick={resetZoom}
+			onclick={() => (userZoom = 1)}
 			class="px-1.5 font-mono text-[11px] font-medium transition-colors hover:text-(--iris)"
 			title="Reset Zoom"
 		>
 			{Math.round(userZoom * 100)}%
 		</button>
-
-		<Button
-			variant="ghost"
-			size="icon"
-			class="size-7 border-none"
-			onclick={zoomIn}
-			disabled={userZoom >= 3}
-			title="Zoom In"
-		>
-			<ZoomIn class="size-3.5" />
-		</Button>
-
-		<Button
-			variant="ghost"
-			size="icon"
-			class="size-7 border-none"
-			onclick={resetZoom}
-			disabled={userZoom === 1}
-			title="Fit to Container"
-		>
-			<RotateCcw class="size-3.5" />
-		</Button>
-
-		<Button
-			variant="ghost"
-			size="icon"
-			class="size-7 border-none"
-			onclick={() => (isViewerOpen = true)}
-			title="Full Screen"
-		>
-			<Maximize class="size-3.5" />
-		</Button>
+		{@render tool('Zoom In', ZoomIn, () => zoomBy(ZOOM_STEP), userZoom >= MAX_ZOOM)}
+		{@render tool('Fit to Container', RotateCcw, () => (userZoom = 1), userZoom === 1)}
+		{@render tool('Full Screen', Maximize, () => (isViewerOpen = true))}
 	</div>
 </div>
 

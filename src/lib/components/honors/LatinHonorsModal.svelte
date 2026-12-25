@@ -2,40 +2,21 @@
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { Award, Sparkles, TriangleAlert, CircleCheck } from 'lucide-svelte';
 	import { appStore } from '$lib/stores/appState';
-	import { computeCGPA, computeUnitsEarned, computeAttemptedUnits } from '$lib/logic/gpa';
 	import { matchTier, isNoFailDisqualified } from '$lib/logic/honors';
+	import { computeStanding, projectBestCGPA } from './standing';
 	import ProgramUnitsNotice from '$lib/components/summary/ProgramUnitsNotice.svelte';
 
 	let { open = $bindable(false) }: { open: boolean } = $props();
 
-	let terms = $derived($appStore.terms);
 	let settings = $derived($appStore.universitySettings);
-	let totalProgramUnits = $derived($appStore.totalProgramUnits);
+	let standing = $derived(computeStanding($appStore));
+	let projectedCGPA = $derived(projectBestCGPA(standing.cgpa ?? 0, standing));
+	let currentTier = $derived(findTier(standing.cgpa));
+	let projectedTier = $derived(findTier(projectedCGPA));
 
-	let cgpa = $derived(computeCGPA(terms));
-	let attemptedUnits = $derived(computeAttemptedUnits(terms));
-	let unitsEarned = $derived(computeUnitsEarned(terms, settings));
-	let remainingUnits = $derived(Math.max(0, totalProgramUnits - unitsEarned));
-
-	let bestGrade = $derived(
-		settings.gradeDirection === 'ascending' ? settings.gradeMax : settings.gradeMin
-	);
-
-	let projectedCGPA = $derived.by(() => {
-		if (totalProgramUnits <= 0) return null;
-		const currentQP = (cgpa ?? 0) * attemptedUnits;
-		const maxFuturePoints = remainingUnits * bestGrade;
-		const totalProjectedAttemptedUnits = attemptedUnits + remainingUnits;
-
-		if (totalProjectedAttemptedUnits <= 0) return null;
-		return (currentQP + maxFuturePoints) / totalProjectedAttemptedUnits;
-	});
-
-	let currentTier = $derived(cgpa !== null ? matchTier(cgpa, settings.latinHonorsTiers) : null);
-	let projectedTier = $derived(
-		projectedCGPA !== null ? matchTier(projectedCGPA, settings.latinHonorsTiers) : null
-	);
-	let disqualified = $derived(isNoFailDisqualified(terms, settings));
+	function findTier(cgpa: number | null) {
+		return cgpa === null ? null : matchTier(cgpa, settings.latinHonorsTiers);
+	}
 </script>
 
 <Dialog.Root bind:open>
@@ -48,7 +29,8 @@
 				<div>
 					<Dialog.Title>{settings.latinHonorsLabel} Standing</Dialog.Title>
 					<Dialog.Description class="text-xs">
-						Based on {unitsEarned} earned units of {totalProgramUnits} total program units.
+						Based on {standing.unitsEarned} earned units of {$appStore.totalProgramUnits} total program
+						units.
 					</Dialog.Description>
 				</div>
 			</div>
@@ -62,10 +44,10 @@
 				<div class="text-xs font-medium text-muted-foreground">Current Standing</div>
 				<div class="mt-1 flex items-baseline justify-between">
 					<span class="gradient-text text-xl font-semibold">
-						{currentTier ? currentTier.label : 'Not Qualified Yet'}
+						{currentTier?.label ?? 'Not Qualified Yet'}
 					</span>
 					<span class="font-mono text-sm text-muted-foreground">
-						CGPA: <strong class="text-foreground">{cgpa !== null ? cgpa.toFixed(3) : 'N/A'}</strong>
+						CGPA: <strong class="text-foreground">{standing.cgpa?.toFixed(3) ?? 'N/A'}</strong>
 					</span>
 				</div>
 
@@ -85,22 +67,20 @@
 				</div>
 				<div class="mt-1 flex items-baseline justify-between">
 					<span class="gradient-text text-lg font-semibold">
-						{projectedTier ? projectedTier.label : 'None Projected'}
+						{projectedTier?.label ?? 'None Projected'}
 					</span>
 					<span class="font-mono text-sm text-muted-foreground">
-						Max CGPA: <strong class="text-foreground"
-							>{projectedCGPA !== null ? projectedCGPA.toFixed(3) : 'N/A'}</strong
-						>
+						Max CGPA: <strong class="text-foreground">{projectedCGPA?.toFixed(3) ?? 'N/A'}</strong>
 					</span>
 				</div>
 				<p class="mt-2 text-[11px] leading-tight text-muted-foreground">
-					Assumes all {remainingUnits} remaining units receive the top grade of
-					<span class="font-mono text-foreground">{bestGrade.toFixed(1)}</span>.
+					Assumes all {standing.remainingUnits} remaining units receive the top grade of
+					<span class="font-mono text-foreground">{standing.bestGrade.toFixed(1)}</span>.
 				</p>
 			</div>
 
 			<!-- Disqualification Alert -->
-			{#if disqualified}
+			{#if isNoFailDisqualified($appStore.terms, settings)}
 				<div
 					class="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
 				>

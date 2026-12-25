@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TermSchema } from './term';
+import { TermSchema } from './course';
 import { ChecklistFilterSchema, ChecklistItemSchema, ChecklistSortSchema } from './checklist';
 import { UniversitySettingsSchema } from './university';
 import { MAX_PROGRAM_UNITS } from './limits';

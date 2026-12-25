@@ -6,15 +6,15 @@
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { themeStore } from '$lib/stores/themeState';
-	import { THEMES, type ThemeMeta } from '$lib/themes';
+	import { THEMES, THEME_TOKENS, toCssName, type ThemeMeta } from '$lib/themes';
 	import {
 		CustomThemeSchema,
 		MAX_HEX_COLOR,
 		MAX_THEME_BYTES,
 		isHexColor,
-		type CustomTheme,
-		type ThemeName
+		type CustomTheme
 	} from '$lib/schemas';
+	import { download, readPickedFile } from '$lib/files';
 
 	let customDialogOpen = $state(false);
 
@@ -30,58 +30,22 @@
 			themes: presetThemes.filter((theme) => theme.isUniversity)
 		}
 	];
+	const isCustomActive = $derived($themeStore.active === 'custom');
 	const swatches = ['--iris', '--rose', '--foam', '--gold', '--love'];
 
-	let customColors: CustomTheme = $state(
-		$themeStore.custom ?? {
-			base: '#191724',
-			surface: '#1f1d2e',
-			overlay: '#26233a',
-			mutedColor: '#6e6a86',
-			subtle: '#908caa',
-			text: '#e0def4',
-			love: '#eb6f92',
-			gold: '#f6c177',
-			rose: '#ebbcba',
-			pine: '#31748f',
-			foam: '#9ccfd8',
-			iris: '#c4a7e7',
-			highlightLow: '#21202e',
-			highlightMed: '#403d52',
-			highlightHigh: '#524f67'
-		}
-	);
+	let customColors: CustomTheme = $state({
+		...($themeStore.custom ?? CustomThemeSchema.parse({}))
+	});
 
-	const CSS_VAR_MAP: Record<keyof CustomTheme, string> = {
-		base: '--base',
-		surface: '--surface',
-		overlay: '--overlay',
-		mutedColor: '--muted-color',
-		subtle: '--subtle',
-		text: '--text',
-		love: '--love',
-		gold: '--gold',
-		rose: '--rose',
-		pine: '--pine',
-		foam: '--foam',
-		iris: '--iris',
-		highlightLow: '--highlight-low',
-		highlightMed: '--highlight-med',
-		highlightHigh: '--highlight-high'
-	};
+	function openCustomDialog() {
+		customColors = { ...($themeStore.custom ?? CustomThemeSchema.parse({})) };
+		customDialogOpen = true;
+	}
 
-	type ColorField = {
-		id: keyof CustomTheme;
-		label: string;
-		desc: string;
-	};
-
-	type ColorGroup = {
+	const colorGroups: {
 		title: string;
-		fields: ColorField[];
-	};
-
-	const colorGroups: ColorGroup[] = [
+		fields: { id: keyof CustomTheme; label: string; desc: string }[];
+	}[] = [
 		{
 			title: 'Backgrounds & Surfaces',
 			fields: [
@@ -119,74 +83,40 @@
 		}
 	];
 
-	function selectPreset(themeName: ThemeName) {
-		$themeStore = {
-			...$themeStore,
-			active: themeName
-		};
-	}
-
 	function applyCustomTheme() {
 		customColors = CustomThemeSchema.parse({ ...customColors });
-		$themeStore = {
-			active: 'custom',
-			custom: { ...customColors }
-		};
+		$themeStore = { active: 'custom', custom: { ...customColors } };
 		customDialogOpen = false;
 	}
-
-	const CSS_VAR_REVERSE_MAP = Object.fromEntries(
-		Object.entries(CSS_VAR_MAP).map(([key, varName]) => [varName, key as keyof CustomTheme])
-	);
 
 	let fileInputEl: HTMLInputElement;
 
 	function exportThemeCSS() {
-		const vars = (Object.entries(CSS_VAR_MAP) as [keyof CustomTheme, string][])
-			.map(([key, varName]) => `  ${varName}: ${customColors[key]};`)
-			.join('\n');
+		const vars = THEME_TOKENS.map((token) => `  --${toCssName(token)}: ${customColors[token]};`);
+		const css = `[data-theme="custom"] {\n${vars.join('\n')}\n}`;
+		const url = URL.createObjectURL(new Blob([css], { type: 'text/css' }));
 
-		const css = `[data-theme="custom"] {\n${vars}\n}`;
-		const blob = new Blob([css], { type: 'text/css' });
-		const url = URL.createObjectURL(blob);
-
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = 'nockr-theme.css';
-		a.click();
+		download(url, 'nockr-theme.css');
 		URL.revokeObjectURL(url);
 	}
 
-	function importThemeCSS(event: Event) {
-		const target = event.target as HTMLInputElement;
-		const file = target.files?.[0];
-		// Reset so the same file can be re-imported if needed
-		target.value = '';
-		if (!file) return;
+	async function importThemeCSS(event: Event) {
+		const css = await readPickedFile(
+			event,
+			MAX_THEME_BYTES,
+			'That file is too large to be a theme.'
+		);
+		if (css === null) return;
 
-		if (file.size > MAX_THEME_BYTES) {
-			toast.error('That file is too large to be a theme.');
-			return;
+		let imported = 0;
+		// Matches lines like:  --base: #191724;
+		for (const [, name, color] of css.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,8})/g)) {
+			const token = THEME_TOKENS.find((key) => toCssName(key) === name);
+			if (!token || !isHexColor(color)) continue;
+			customColors[token] = color;
+			imported += 1;
 		}
-
-		const reader = new FileReader();
-		reader.onload = (e) => {
-			const css = e.target?.result as string;
-			// Matches lines like:  --base: #191724;
-			const varRegex = /(--[\w-]+):\s*(#[0-9a-fA-F]{3,8})/g;
-			let imported = 0;
-			let match;
-			while ((match = varRegex.exec(css)) !== null) {
-				const key = CSS_VAR_REVERSE_MAP[match[1]];
-				if (key && isHexColor(match[2])) {
-					customColors[key] = match[2];
-					imported += 1;
-				}
-			}
-			if (imported === 0) toast.error('No theme colors were found in that file.');
-		};
-		reader.onerror = () => toast.error('That file could not be read.');
-		reader.readAsText(file);
+		if (imported === 0) toast.error('No theme colors were found in that file.');
 	}
 </script>
 
@@ -197,7 +127,7 @@
 		type="button"
 		data-theme={theme.name}
 		aria-pressed={isActive}
-		onclick={() => selectPreset(theme.name)}
+		onclick={() => ($themeStore = { ...$themeStore, active: theme.name })}
 		class="relative flex flex-col gap-2 rounded-lg border p-2.5 text-left transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {isActive
 			? 'ring-2 ring-primary'
 			: ''}"
@@ -235,12 +165,12 @@
 	{/each}
 
 	<Button
-		variant={$themeStore.active === 'custom' ? 'default' : 'outline'}
+		variant={isCustomActive ? 'default' : 'outline'}
 		size="sm"
-		onclick={() => (customDialogOpen = true)}
+		onclick={openCustomDialog}
 		class="h-9 gap-1.5 text-xs"
 	>
-		{#if $themeStore.active === 'custom'}
+		{#if isCustomActive}
 			<Check size={14} />
 		{:else}
 			<Plus size={14} />

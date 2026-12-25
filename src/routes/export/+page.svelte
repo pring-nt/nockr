@@ -4,7 +4,8 @@
 	import type { ValueDisplay } from '$lib/schemas';
 	import type { PreviewBackdrop } from '$lib/constants';
 	import { isCourseFinished } from '$lib/logic/gpa';
-	import { buildShareData, type SharePhoto } from '$lib/logic/share';
+	import { buildShareData } from '$lib/logic/share';
+	import type { SharePhoto } from '$lib/logic/shareImage';
 	import { appStore } from '$lib/stores/appState';
 	import { shareStore } from '$lib/stores/shareState';
 	import ExportContentControls from '$lib/components/share/ExportContentControls.svelte';
@@ -22,48 +23,34 @@
 	let courseModes = $state<Record<string, ValueDisplay>>({});
 
 	let config = $derived($shareStore);
-	let terms = $derived($appStore.terms ?? []);
+	let terms = $derived($appStore.terms);
 
-	// Latest term with all course grades encoded (fallback to last term if none match)
-	let latestTerm = $derived.by(() => {
-		if (terms.length === 0) return undefined;
-		const latestCompleted = terms.findLast(
-			(t) => t.courses.length > 0 && t.courses.every((c) => isCourseFinished(c))
-		);
-		return latestCompleted ?? terms[terms.length - 1];
-	});
+	// Latest term with every grade in, or simply the last one
+	let latestTerm = $derived(
+		terms.findLast((t) => t.courses.length > 0 && t.courses.every(isCourseFinished)) ?? terms.at(-1)
+	);
 
-	// Track termId from the previous page URL
+	// The page this was opened from may have had a term selected
 	let previousTermId = $state<string | null>(null);
 
 	afterNavigate((navigation) => {
-		if (navigation.from) {
-			const fromTermId = navigation.from.url.searchParams.get('termId');
-			if (fromTermId) {
-				previousTermId = fromTermId;
-			}
-		}
+		previousTermId = navigation.from?.url.searchParams.get('termId') || previousTermId;
 	});
 
-	// Selected term derived from current URL -> previous page URL -> latest term fallback
-	let selectedTermId = $derived.by(() => {
-		const urlTermId = page.url.searchParams.get('termId');
-		if (urlTermId && terms.some((t) => t.id === urlTermId)) {
-			return urlTermId;
-		}
-		if (previousTermId && terms.some((t) => t.id === previousTermId)) {
-			return previousTermId;
-		}
-		return latestTerm?.id ?? '';
-	});
+	function findTerm(id: string | null) {
+		return terms.find((t) => t.id === id);
+	}
+
+	let activeTerm = $derived(
+		findTerm(page.url.searchParams.get('termId')) ?? findTerm(previousTermId) ?? latestTerm
+	);
+	let selectedTermId = $derived(activeTerm?.id ?? '');
 
 	function setSelectTerm(id: string) {
 		if (!id) return;
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		goto(`?termId=${id}`, { replaceState: true, noScroll: true, keepFocus: true });
 	}
-
-	let activeTerm = $derived(terms.find((t) => t.id === selectedTermId) ?? latestTerm);
 
 	let data = $derived(
 		buildShareData({
@@ -76,9 +63,8 @@
 		})
 	);
 
-	let fileName = $derived(
-		`nockr-${config.subject === 'term' && activeTerm ? activeTerm.name.toLowerCase().replace(/\s+/g, '-') : 'summary'}.png`
-	);
+	let fileSubject = $derived(config.subject === 'term' && activeTerm ? activeTerm.name : 'summary');
+	let fileName = $derived(`nockr-${fileSubject.toLowerCase().replace(/\s+/g, '-')}.png`);
 
 	$effect(() => () => {
 		if (photo) URL.revokeObjectURL(photo.url);

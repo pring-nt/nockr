@@ -1,140 +1,50 @@
 <script lang="ts">
-	import * as Select from '$lib/components/ui/select/index.js';
+	import OptionSelect from '$lib/components/ui/select/option-select.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { Switch } from '$lib/components/ui/switch/index.js';
-	import { Plus, Trash2, Check, Award, GraduationCap, Lock, Copy } from 'lucide-svelte';
-	import { toast } from 'svelte-sonner';
+	import { Check, Award, GraduationCap, Lock, Copy } from 'lucide-svelte';
 	import { appStore } from '$lib/stores/appState';
-	import { getSettingsProblem } from '$lib/logic/validation';
 	import { UNIVERSITY_PRESETS } from '$lib/constants';
-	import { MAX_LABEL, type UniversitySettings, type HonorTier } from '$lib/schemas';
+	import type { HonorTier, UniversityMode } from '$lib/schemas';
+	import { saveCustomSettings } from './customSettings';
+	import HonorRules from './HonorRules.svelte';
+	import NumberSetting from './NumberSetting.svelte';
+	import { SCHOOLS } from './schools';
+
+	const templates = SCHOOLS.map((s): [string, string] => [s.mode, `${s.label} (${s.name})`]);
 
 	let settings = $derived($appStore.universitySettings);
 	let isPreset = $derived(settings.mode !== 'custom');
-	let selectedTemplate = $state<string>('');
+	let selectedTemplate = $state('');
 
-	const presetLabels: Record<string, string> = {
-		dlsu: 'DLSU (De La Salle University)',
-		up: 'UP (University of the Philippines)',
-		ust: 'UST (University of Santo Tomas)',
-		admu: 'ADMU (Ateneo de Manila University)'
-	};
+	const withNewIds = (tiers: HonorTier[]) =>
+		tiers.map((tier) => ({ ...tier, id: crypto.randomUUID() }));
 
-	let triggerLabel = $derived(
-		presetLabels[selectedTemplate] ?? 'Select preset to populate Custom...'
-	);
+	function loadTemplate(mode: string) {
+		selectedTemplate = mode;
+		if (!(mode in UNIVERSITY_PRESETS)) return;
 
-	function loadPresetToCustom(presetKey: keyof typeof UNIVERSITY_PRESETS) {
-		const preset = UNIVERSITY_PRESETS[presetKey];
-		if (!preset) return;
-
-		const copiedSettings: UniversitySettings = {
+		const preset = UNIVERSITY_PRESETS[mode as keyof typeof UNIVERSITY_PRESETS];
+		saveCustomSettings({
 			...preset,
-			mode: 'custom',
-			deansListTiers: preset.deansListTiers.map((tier) => ({
-				...tier,
-				id: crypto.randomUUID()
-			})),
-			latinHonorsTiers: preset.latinHonorsTiers.map((tier) => ({
-				...tier,
-				id: crypto.randomUUID()
-			}))
-		};
-
-		appStore.update((state) => ({
-			...state,
-			universitySettings: copiedSettings,
-			customSettingsCache: copiedSettings
-		}));
-	}
-
-	function handleTemplateSelect(val: string | undefined) {
-		if (val && val in UNIVERSITY_PRESETS) {
-			loadPresetToCustom(val as keyof typeof UNIVERSITY_PRESETS);
-		}
-	}
-
-	function updateSetting<K extends keyof UniversitySettings>(key: K, value: UniversitySettings[K]) {
-		appStore.update((state) => {
-			const nextSettings = {
-				...state.universitySettings,
-				[key]: value,
-				mode: 'custom' as const
-			};
-			return {
-				...state,
-				universitySettings: nextSettings,
-				customSettingsCache: nextSettings
-			};
+			deansListTiers: withNewIds(preset.deansListTiers),
+			latinHonorsTiers: withNewIds(preset.latinHonorsTiers)
 		});
 	}
-
-	/* Tier CRUD helpers */
-	function addTier(target: 'latinHonorsTiers' | 'deansListTiers') {
-		const newTier: HonorTier = {
-			id: crypto.randomUUID(),
-			label: 'New Tier',
-			lowerBound: settings.gradeMin,
-			upperBound: settings.gradeMax
-		};
-		updateSetting(target, [...settings[target], newTier]);
-	}
-
-	function removeTier(target: 'latinHonorsTiers' | 'deansListTiers', id: string) {
-		updateSetting(
-			target,
-			settings[target].filter((t) => t.id !== id)
-		);
-	}
-
-	function updateTier(
-		target: 'latinHonorsTiers' | 'deansListTiers',
-		id: string,
-		field: keyof HonorTier,
-		value: string | number
-	) {
-		const updated = settings[target].map((tier) =>
-			tier.id === id ? { ...tier, [field]: value } : tier
-		);
-		updateSetting(target, updated);
-	}
-
-	/* Unfocus numeric parse handlers */
-	function commitNumericSetting(
-		key: keyof UniversitySettings,
-		input: HTMLInputElement,
-		fallback: number | null
-	) {
-		const parsed = parseFloat(input.value.trim());
-		const value = isNaN(parsed) ? fallback : parsed;
-
-		const problem = getSettingsProblem({ ...settings, [key]: value });
-		if (problem) {
-			toast.error(problem);
-			input.value = String(settings[key] ?? '');
-			return;
-		}
-		updateSetting(key, value);
-	}
-
-	function commitTierBound(
-		target: 'latinHonorsTiers' | 'deansListTiers',
-		id: string,
-		field: 'lowerBound' | 'upperBound',
-		rawValue: string,
-		fallback: number
-	) {
-		const trimmed = rawValue.trim();
-		if (trimmed === '') {
-			updateTier(target, id, field, fallback);
-			return;
-		}
-		const parsed = parseFloat(trimmed);
-		updateTier(target, id, field, isNaN(parsed) ? fallback : parsed);
-	}
 </script>
+
+{#snippet presetButton(mode: UniversityMode, label: string)}
+	<Button
+		variant={settings.mode === mode ? 'default' : 'outline'}
+		size="sm"
+		onclick={() => appStore.selectUniversity(mode)}
+		class="h-9 w-full justify-between px-3 text-xs"
+	>
+		<span>{label}</span>
+		{#if settings.mode === mode}<Check size={14} />{/if}
+	</Button>
+{/snippet}
 
 <div class="space-y-4 text-xs">
 	<div class="grid items-start gap-4 lg:grid-cols-2">
@@ -145,62 +55,12 @@
 			</Label>
 
 			<div class="space-y-2">
-				<!-- Row 1: DLSU & UP -->
 				<div class="grid grid-cols-2 gap-2">
-					<Button
-						variant={settings.mode === 'dlsu' ? 'default' : 'outline'}
-						size="sm"
-						onclick={() => appStore.selectUniversity('dlsu')}
-						class="h-9 justify-between px-3 text-xs"
-					>
-						<span>DLSU</span>
-						{#if settings.mode === 'dlsu'}<Check size={14} />{/if}
-					</Button>
-
-					<Button
-						variant={settings.mode === 'up' ? 'default' : 'outline'}
-						size="sm"
-						onclick={() => appStore.selectUniversity('up')}
-						class="h-9 justify-between px-3 text-xs"
-					>
-						<span>UP</span>
-						{#if settings.mode === 'up'}<Check size={14} />{/if}
-					</Button>
+					{#each SCHOOLS as school (school.mode)}
+						{@render presetButton(school.mode, school.label)}
+					{/each}
 				</div>
-
-				<!-- Row 2: UST & ADMU -->
-				<div class="grid grid-cols-2 gap-2">
-					<Button
-						variant={settings.mode === 'ust' ? 'default' : 'outline'}
-						size="sm"
-						onclick={() => appStore.selectUniversity('ust')}
-						class="h-9 justify-between px-3 text-xs"
-					>
-						<span>UST</span>
-						{#if settings.mode === 'ust'}<Check size={14} />{/if}
-					</Button>
-
-					<Button
-						variant={settings.mode === 'admu' ? 'default' : 'outline'}
-						size="sm"
-						onclick={() => appStore.selectUniversity('admu')}
-						class="h-9 justify-between px-3 text-xs"
-					>
-						<span>ADMU</span>
-						{#if settings.mode === 'admu'}<Check size={14} />{/if}
-					</Button>
-				</div>
-
-				<!-- Row 3: Custom -->
-				<Button
-					variant={settings.mode === 'custom' ? 'default' : 'outline'}
-					size="sm"
-					onclick={() => appStore.selectUniversity('custom')}
-					class="h-9 w-full justify-between px-3 text-xs"
-				>
-					<span>Custom</span>
-					{#if settings.mode === 'custom'}<Check size={14} />{/if}
-				</Button>
+				{@render presetButton('custom', 'Custom')}
 			</div>
 
 			{#if isPreset}
@@ -209,28 +69,19 @@
 					<span>Presets are read-only. Select <strong>Custom</strong> to edit.</span>
 				</div>
 			{:else}
-				<!-- Custom Template Base Dropdown -->
 				<div class="space-y-1.5 border-t border-border/40 pt-2">
 					<div class="flex items-center gap-1 text-[11px] text-muted-foreground">
 						<Copy size={11} />
 						<span>Start from a university template:</span>
 					</div>
 
-					<Select.Root
-						type="single"
-						bind:value={selectedTemplate}
-						onValueChange={handleTemplateSelect}
-					>
-						<Select.Trigger class="h-8 w-full bg-background text-xs">
-							{triggerLabel}
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Item value="dlsu">DLSU (De La Salle University)</Select.Item>
-							<Select.Item value="up">UP (University of the Philippines)</Select.Item>
-							<Select.Item value="ust">UST (University of Santo Tomas)</Select.Item>
-							<Select.Item value="admu">ADMU (Ateneo de Manila University)</Select.Item>
-						</Select.Content>
-					</Select.Root>
+					<OptionSelect
+						options={templates}
+						value={selectedTemplate}
+						placeholder="Select preset to populate Custom..."
+						class="h-8 bg-background"
+						onChange={loadTemplate}
+					/>
 				</div>
 			{/if}
 		</div>
@@ -239,335 +90,86 @@
 		<div class="space-y-3 rounded-lg bg-muted/30 p-3.5">
 			<p class="font-semibold text-foreground">Grading Scale & Direction</p>
 
-			<div class="grid grid-cols-2 gap-2.5">
-				<div class="space-y-1">
-					<Label class="text-[11px] text-muted-foreground">Min Grade</Label>
-					<Input
-						type="number"
-						step="0.1"
-						disabled={isPreset}
-						value={settings.gradeMin}
-						onblur={(e) => commitNumericSetting('gradeMin', e.currentTarget, 0)}
-						class="h-8 bg-background font-mono text-xs"
-					/>
-				</div>
-
-				<div class="space-y-1">
-					<Label class="text-[11px] text-muted-foreground">Max Grade</Label>
-					<Input
-						type="number"
-						step="0.1"
-						disabled={isPreset}
-						value={settings.gradeMax}
-						onblur={(e) => commitNumericSetting('gradeMax', e.currentTarget, 4.0)}
-						class="h-8 bg-background font-mono text-xs"
-					/>
-				</div>
-			</div>
-
-			<div class="grid grid-cols-2 gap-2.5">
-				<div class="space-y-1">
-					<Label class="text-[11px] text-muted-foreground">Grade Step</Label>
-					<Input
-						type="number"
-						step="0.01"
-						disabled={isPreset}
-						value={settings.gradeStep}
-						onblur={(e) => commitNumericSetting('gradeStep', e.currentTarget, 0.25)}
-						class="h-8 bg-background font-mono text-xs"
-						placeholder="e.g. 0.25"
-					/>
-				</div>
-
-				<div class="space-y-1">
-					<Label class="text-[11px] text-muted-foreground">Failing Grade</Label>
-					<Input
-						type="number"
-						step="0.1"
-						disabled={isPreset}
-						value={settings.failingGrade ?? ''}
-						onblur={(e) => commitNumericSetting('failingGrade', e.currentTarget, null)}
-						class="h-8 bg-background font-mono text-xs"
-						placeholder="e.g. 0.0 or 5.0"
-					/>
-				</div>
+			<div class="grid grid-cols-2 gap-x-2.5 gap-y-3">
+				<NumberSetting setting="gradeMin" label="Min Grade" step="0.1" fallback={0} />
+				<NumberSetting setting="gradeMax" label="Max Grade" step="0.1" fallback={4} />
+				<NumberSetting
+					setting="gradeStep"
+					label="Grade Step"
+					step="0.01"
+					fallback={0.25}
+					placeholder="e.g. 0.25"
+				/>
+				<NumberSetting
+					setting="failingGrade"
+					label="Failing Grade"
+					step="0.1"
+					fallback={null}
+					placeholder="e.g. 0.0 or 5.0"
+				/>
 			</div>
 
 			<div class="space-y-1">
 				<Label class="text-[11px] text-muted-foreground">Direction</Label>
 				<div class="flex h-9 items-center gap-1 rounded-md border border-input bg-muted/40 p-1">
-					<button
-						type="button"
-						disabled={isPreset}
-						onclick={() => updateSetting('gradeDirection', 'ascending')}
-						class="h-full flex-1 rounded-sm text-[11px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 {settings.gradeDirection ===
-						'ascending'
-							? 'border border-border/40 bg-background font-semibold text-primary shadow-xs'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						Ascending
-					</button>
-					<button
-						type="button"
-						disabled={isPreset}
-						onclick={() => updateSetting('gradeDirection', 'descending')}
-						class="h-full flex-1 rounded-sm text-[11px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 {settings.gradeDirection ===
-						'descending'
-							? 'border border-border/40 bg-background font-semibold text-primary shadow-xs'
-							: 'text-muted-foreground hover:text-foreground'}"
-					>
-						Descending
-					</button>
+					{#each ['ascending', 'descending'] as const as direction (direction)}
+						<button
+							type="button"
+							disabled={isPreset}
+							onclick={() => saveCustomSettings({ ...settings, gradeDirection: direction })}
+							class="h-full flex-1 rounded-sm text-[11px] font-medium capitalize transition-all disabled:cursor-not-allowed disabled:opacity-50 {settings.gradeDirection ===
+							direction
+								? 'border border-border/40 bg-background font-semibold text-primary shadow-xs'
+								: 'text-muted-foreground hover:text-foreground'}"
+						>
+							{direction}
+						</button>
+					{/each}
 				</div>
 			</div>
 		</div>
 	</div>
 
 	<div class="grid items-start gap-4 lg:grid-cols-2">
-		<!-- Dean's List Settings -->
-		<div class="space-y-3 rounded-lg bg-muted/30 p-3.5">
-			<div class="flex items-center justify-between">
-				<div class="flex items-center gap-1.5 font-semibold text-foreground">
-					<GraduationCap size={15} class="text-primary" />
-					<span>Dean's List Rules</span>
+		<HonorRules
+			honor="deansList"
+			icon={GraduationCap}
+			title="Dean's List Rules"
+			tiersTitle="Dean's List Cutoffs"
+		>
+			<div class="grid grid-cols-2 gap-2.5">
+				<NumberSetting setting="deansListMinUnits" label="Min Term Units" fallback={0} />
+				<NumberSetting
+					setting="deansListMinCourseGrade"
+					label="Min Course Grade"
+					step="0.1"
+					fallback={null}
+					placeholder="None"
+				/>
+			</div>
+		</HonorRules>
+
+		<HonorRules
+			honor="latinHonors"
+			icon={Award}
+			title="Latin Honors Rules"
+			tiersTitle="Honors Tiers"
+		>
+			<div class="flex items-center justify-between pt-1">
+				<div class="space-y-0.5">
+					<Label class="text-[11px] font-medium text-foreground">Enforce No-Fail Policy</Label>
+					<p class="text-[10px] leading-tight text-muted-foreground">
+						Disqualify student if any course matches failing grade ({settings.failingGrade ??
+							'N/A'}).
+					</p>
 				</div>
 				<Switch
 					disabled={isPreset}
-					checked={settings.deansListEnabled}
-					onCheckedChange={(v) => updateSetting('deansListEnabled', v)}
+					checked={settings.latinHonorsNoFailPolicy}
+					onCheckedChange={(isEnforced) =>
+						saveCustomSettings({ ...settings, latinHonorsNoFailPolicy: isEnforced })}
 				/>
 			</div>
-
-			{#if settings.deansListEnabled}
-				<div class="space-y-3 border-t border-border/30 pt-2">
-					<div class="space-y-1">
-						<Label class="text-[11px] text-muted-foreground">Label</Label>
-						<Input
-							type="text"
-							disabled={isPreset}
-							value={settings.deansListLabel}
-							maxlength={MAX_LABEL}
-							oninput={(e) => updateSetting('deansListLabel', e.currentTarget.value)}
-							class="h-8 bg-background text-xs"
-						/>
-					</div>
-
-					<div class="grid grid-cols-2 gap-2.5">
-						<div class="space-y-1">
-							<Label class="text-[11px] text-muted-foreground">Min Term Units</Label>
-							<Input
-								type="number"
-								disabled={isPreset}
-								value={settings.deansListMinUnits}
-								onblur={(e) => commitNumericSetting('deansListMinUnits', e.currentTarget, 0)}
-								class="h-8 bg-background font-mono text-xs"
-							/>
-						</div>
-
-						<div class="space-y-1">
-							<Label class="text-[11px] text-muted-foreground">Min Course Grade</Label>
-							<Input
-								type="number"
-								step="0.1"
-								disabled={isPreset}
-								value={settings.deansListMinCourseGrade ?? ''}
-								onblur={(e) =>
-									commitNumericSetting('deansListMinCourseGrade', e.currentTarget, null)}
-								class="h-8 bg-background font-mono text-xs"
-								placeholder="None"
-							/>
-						</div>
-					</div>
-
-					<div class="space-y-2 pt-1">
-						<div class="flex items-center justify-between">
-							<Label class="text-[11px] font-medium text-muted-foreground"
-								>Dean's List Cutoffs</Label
-							>
-							<Button
-								variant="ghost"
-								size="sm"
-								disabled={isPreset}
-								onclick={() => addTier('deansListTiers')}
-								class="h-6 gap-1 px-1.5 text-[11px] text-primary hover:bg-primary/10"
-							>
-								<Plus size={11} />
-								<span>Add Tier</span>
-							</Button>
-						</div>
-
-						{#each settings.deansListTiers as tier (tier.id)}
-							<div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-								<Input
-									type="text"
-									disabled={isPreset}
-									value={tier.label}
-									maxlength={MAX_LABEL}
-									oninput={(e) =>
-										updateTier('deansListTiers', tier.id, 'label', e.currentTarget.value)}
-									class="h-7 w-full bg-background text-xs sm:w-auto sm:flex-1"
-								/>
-								<Input
-									type="number"
-									step="0.01"
-									disabled={isPreset}
-									value={tier.lowerBound}
-									onblur={(e) =>
-										commitTierBound(
-											'deansListTiers',
-											tier.id,
-											'lowerBound',
-											e.currentTarget.value,
-											tier.lowerBound
-										)}
-									class="h-7 w-14 bg-background px-1 text-center font-mono text-xs"
-								/>
-								<span class="text-[10px] text-muted-foreground">-</span>
-								<Input
-									type="number"
-									step="0.01"
-									disabled={isPreset}
-									value={tier.upperBound}
-									onblur={(e) =>
-										commitTierBound(
-											'deansListTiers',
-											tier.id,
-											'upperBound',
-											e.currentTarget.value,
-											tier.upperBound
-										)}
-									class="h-7 w-14 bg-background px-1 text-center font-mono text-xs"
-								/>
-								<Button
-									variant="ghost"
-									size="icon"
-									disabled={isPreset}
-									onclick={() => removeTier('deansListTiers', tier.id)}
-									class="h-7 w-7 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-								>
-									<Trash2 size={12} />
-								</Button>
-							</div>
-						{/each}
-					</div>
-				</div>
-			{/if}
-		</div>
-
-		<!-- Latin Honors Settings -->
-		<div class="space-y-3 rounded-lg bg-muted/30 p-3.5">
-			<div class="flex items-center justify-between">
-				<div class="flex items-center gap-1.5 font-semibold text-foreground">
-					<Award size={15} class="text-primary" />
-					<span>Latin Honors Rules</span>
-				</div>
-				<Switch
-					disabled={isPreset}
-					checked={settings.latinHonorsEnabled}
-					onCheckedChange={(v) => updateSetting('latinHonorsEnabled', v)}
-				/>
-			</div>
-
-			{#if settings.latinHonorsEnabled}
-				<div class="space-y-3 border-t border-border/30 pt-2">
-					<div class="space-y-1">
-						<Label class="text-[11px] text-muted-foreground">Label</Label>
-						<Input
-							type="text"
-							disabled={isPreset}
-							value={settings.latinHonorsLabel}
-							maxlength={MAX_LABEL}
-							oninput={(e) => updateSetting('latinHonorsLabel', e.currentTarget.value)}
-							class="h-8 bg-background text-xs"
-						/>
-					</div>
-
-					<div class="flex items-center justify-between pt-1">
-						<div class="space-y-0.5">
-							<Label class="text-[11px] font-medium text-foreground">Enforce No-Fail Policy</Label>
-							<p class="text-[10px] leading-tight text-muted-foreground">
-								Disqualify student if any course matches failing grade ({settings.failingGrade ??
-									'N/A'}).
-							</p>
-						</div>
-						<Switch
-							disabled={isPreset}
-							checked={settings.latinHonorsNoFailPolicy}
-							onCheckedChange={(v) => updateSetting('latinHonorsNoFailPolicy', v)}
-						/>
-					</div>
-
-					<div class="space-y-2 pt-1">
-						<div class="flex items-center justify-between">
-							<Label class="text-[11px] font-medium text-muted-foreground">Honors Tiers</Label>
-							<Button
-								variant="ghost"
-								size="sm"
-								disabled={isPreset}
-								onclick={() => addTier('latinHonorsTiers')}
-								class="h-6 gap-1 px-1.5 text-[11px] text-primary hover:bg-primary/10"
-							>
-								<Plus size={11} />
-								<span>Add Tier</span>
-							</Button>
-						</div>
-
-						{#each settings.latinHonorsTiers as tier (tier.id)}
-							<div class="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-								<Input
-									type="text"
-									disabled={isPreset}
-									value={tier.label}
-									maxlength={MAX_LABEL}
-									oninput={(e) =>
-										updateTier('latinHonorsTiers', tier.id, 'label', e.currentTarget.value)}
-									class="h-7 w-full bg-background text-xs sm:w-auto sm:flex-1"
-								/>
-								<Input
-									type="number"
-									step="0.01"
-									disabled={isPreset}
-									value={tier.lowerBound}
-									onblur={(e) =>
-										commitTierBound(
-											'latinHonorsTiers',
-											tier.id,
-											'lowerBound',
-											e.currentTarget.value,
-											tier.lowerBound
-										)}
-									class="h-7 w-14 bg-background px-1 text-center font-mono text-xs"
-								/>
-								<span class="text-[10px] text-muted-foreground">-</span>
-								<Input
-									type="number"
-									step="0.01"
-									disabled={isPreset}
-									value={tier.upperBound}
-									onblur={(e) =>
-										commitTierBound(
-											'latinHonorsTiers',
-											tier.id,
-											'upperBound',
-											e.currentTarget.value,
-											tier.upperBound
-										)}
-									class="h-7 w-14 bg-background px-1 text-center font-mono text-xs"
-								/>
-								<Button
-									variant="ghost"
-									size="icon"
-									disabled={isPreset}
-									onclick={() => removeTier('latinHonorsTiers', tier.id)}
-									class="h-7 w-7 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-								>
-									<Trash2 size={12} />
-								</Button>
-							</div>
-						{/each}
-					</div>
-				</div>
-			{/if}
-		</div>
+		</HonorRules>
 	</div>
 </div>

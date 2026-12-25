@@ -1,17 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { Term } from '$lib/schemas';
-	import { mergeChecklist, type ChecklistSeed } from '$lib/logic/checklist';
+	import { mergeChecklist } from '$lib/logic/checklist';
 	import { parseGradeExport } from '$lib/logic/import';
 	import { appStore } from '$lib/stores/appState';
-	import { Button } from '$lib/components/ui/button';
-	import {
-		Dialog,
-		DialogContent,
-		DialogDescription,
-		DialogHeader,
-		DialogTitle
-	} from '$lib/components/ui/dialog';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import {
 		TriangleAlert,
 		CircleAlert,
@@ -26,36 +19,31 @@
 		onClose
 	}: { open: boolean; incoming?: string | null; onClose?: () => void } = $props();
 
-	let step = $state<'upload' | 'confirm' | 'success'>('upload');
+	type ParsedExport = Extract<Awaited<ReturnType<typeof parseGradeExport>>, { status: 'ok' }>;
+
 	let isParsing = $state(false);
 	let errorMessage = $state<string | null>(null);
-	let parsedTerms = $state<Term[]>([]);
-	let parsedChecklist = $state<ChecklistSeed[]>([]);
-	let skippedRows = $state(0);
-	let isFromSlottle = $state(false);
+	/** What the file holds, shown for review before it replaces anything */
+	let preview = $state.raw<ParsedExport | null>(null);
+	let isImported = $state(false);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 
-	let totalCoursesCount = $derived(parsedTerms.reduce((acc, term) => acc + term.courses.length, 0));
-	let nonGpaCoursesCount = $derived(
-		parsedTerms.flatMap((term) => term.courses).filter((c) => c.type !== 'graded').length
-	);
+	let courses = $derived(preview?.terms.flatMap((term) => term.courses) ?? []);
+	let nonGpaCount = $derived(courses.filter((course) => course.type !== 'graded').length);
 
 	function resetState() {
-		step = 'upload';
 		isParsing = false;
 		errorMessage = null;
-		parsedTerms = [];
-		parsedChecklist = [];
-		skippedRows = 0;
+		preview = null;
+		isImported = false;
 		if (fileInputEl) fileInputEl.value = '';
 	}
 
 	function handleOpenChange(isOpen: boolean) {
 		open = isOpen;
-		if (!isOpen) {
-			resetState();
-			onClose?.();
-		}
+		if (isOpen) return;
+		resetState();
+		onClose?.();
 	}
 
 	// A file sent by link goes straight to the preview, the same as an uploaded one
@@ -64,60 +52,50 @@
 		if (file !== null) untrack(() => void processFile(new File([file], 'slottle.json')));
 	});
 
-	async function handleFileSelect(e: Event) {
-		const target = e.target as HTMLInputElement;
-		const file = target.files?.[0];
+	async function processFile(file: File | undefined) {
 		if (!file) return;
-		await processFile(file);
-	}
-
-	async function handleDrop(e: DragEvent) {
-		e.preventDefault();
-		const file = e.dataTransfer?.files?.[0];
-		if (!file) return;
-		await processFile(file);
-	}
-
-	async function processFile(file: File) {
 		isParsing = true;
 		errorMessage = null;
 
 		const result = await parseGradeExport(file);
 		isParsing = false;
 
-		if (result.status === 'ok') {
-			parsedTerms = result.terms;
-			parsedChecklist = result.checklist;
-			skippedRows = result.skipped;
-			isFromSlottle = result.source === 'slottle';
-			step = 'confirm';
-		} else {
+		if (result.status !== 'ok') {
 			errorMessage = result.message;
+			return;
 		}
+		preview = result;
+		isImported = false;
 	}
 
 	function executeImport() {
+		if (!preview) return;
+		const { terms, checklist } = preview;
 		appStore.update((state) => ({
 			...state,
-			terms: parsedTerms,
-			courseChecklist: mergeChecklist(state.courseChecklist, parsedChecklist)
+			terms,
+			courseChecklist: mergeChecklist(state.courseChecklist, checklist)
 		}));
-		step = 'success';
+		isImported = true;
 	}
 </script>
 
-<Dialog bind:open onOpenChange={handleOpenChange}>
-	<DialogContent
+{#snippet stepHeader(title: string, description: string)}
+	<Dialog.Header class="space-y-1 text-left">
+		<Dialog.Title class="text-lg font-bold sm:text-xl">{title}</Dialog.Title>
+		<Dialog.Description class="text-xs text-muted-foreground">{description}</Dialog.Description>
+	</Dialog.Header>
+{/snippet}
+
+<Dialog.Root bind:open onOpenChange={handleOpenChange}>
+	<Dialog.Content
 		class="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md flex-col overflow-hidden p-4 sm:max-w-lg sm:p-6"
 	>
-		{#if step === 'upload'}
-			<DialogHeader class="space-y-1 text-left">
-				<DialogTitle class="text-lg font-bold sm:text-xl">Import Grades from ArchersHub</DialogTitle
-				>
-				<DialogDescription class="text-xs text-muted-foreground">
-					This feature is only available for DLSU students via ArchersHub.
-				</DialogDescription>
-			</DialogHeader>
+		{#if !preview}
+			{@render stepHeader(
+				'Import Grades from ArchersHub',
+				'This feature is only available for DLSU students via ArchersHub.'
+			)}
 
 			<div class="mt-3 flex-1 space-y-3.5 overflow-y-auto px-1 text-xs">
 				<ol class="list-decimal space-y-1 pl-5 font-medium text-foreground">
@@ -130,7 +108,10 @@
 
 				<label
 					ondragover={(e) => e.preventDefault()}
-					ondrop={handleDrop}
+					ondrop={(e) => {
+						e.preventDefault();
+						void processFile(e.dataTransfer?.files[0]);
+					}}
 					class="relative flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/30 p-4 text-center transition-colors hover:border-primary/50 hover:bg-muted/50 sm:p-6"
 				>
 					<input
@@ -138,7 +119,7 @@
 						type="file"
 						accept=".xls,.html,.htm,.json"
 						class="sr-only"
-						onchange={handleFileSelect}
+						onchange={(e) => processFile(e.currentTarget.files?.[0])}
 						disabled={isParsing}
 					/>
 					{#if isParsing}
@@ -182,41 +163,38 @@
 					</p>
 				</div>
 			</div>
-		{:else if step === 'confirm'}
-			<DialogHeader class="space-y-1 text-left">
-				<DialogTitle class="text-lg font-bold sm:text-xl">Confirm Data Replacement</DialogTitle>
-				<DialogDescription class="text-xs text-muted-foreground">
-					Review the extracted terms and courses below before completing the import.
-				</DialogDescription>
-			</DialogHeader>
+		{:else if !isImported}
+			{@render stepHeader(
+				'Confirm Data Replacement',
+				'Review the extracted terms and courses below before completing the import.'
+			)}
 
 			<div class="mt-3 flex-1 space-y-3.5 overflow-y-auto px-1">
 				<div class="rounded-lg border border-border bg-card p-3.5 sm:p-4">
 					<p class="mb-2 text-xs font-bold text-foreground">
-						Found {parsedTerms.length} terms · {totalCoursesCount} courses
+						Found {preview.terms.length} terms · {courses.length} courses
 					</p>
-					{#if nonGpaCoursesCount > 0}
+					{#if nonGpaCount > 0}
 						<p class="mb-2 text-[11px] text-muted-foreground">
-							{nonGpaCoursesCount} of these are non-academic or credited, so they are not counted in your
-							GPA.
+							{nonGpaCount} of these are non-academic or credited, so they are not counted in your GPA.
 						</p>
 					{/if}
-					{#if skippedRows > 0}
+					{#if preview.skipped > 0}
 						<p class="mb-2 text-[11px] text-destructive">
-							{skippedRows}
-							{skippedRows === 1 ? 'row was' : 'rows were'} left out because the units or grade didn't
+							{preview.skipped}
+							{preview.skipped === 1 ? 'row was' : 'rows were'} left out because the units or grade didn't
 							look right. Add those courses yourself after importing.
 						</p>
 					{/if}
-					{#if parsedChecklist.length > 0}
+					{#if preview.checklist.length > 0}
 						<p class="mb-2 text-[11px] text-muted-foreground">
-							{parsedChecklist.length} upcoming courses will go on your Plan checklist.
+							{preview.checklist.length} upcoming courses will go on your Plan checklist.
 						</p>
 					{/if}
 					<div
 						class="max-h-36 space-y-1 overflow-y-auto pr-1 font-mono text-xs text-muted-foreground sm:max-h-40"
 					>
-						{#each parsedTerms as term (term.id)}
+						{#each preview.terms as term (term.id)}
 							<div class="flex justify-between border-b border-border/40 py-1 last:border-none">
 								<span class="truncate pr-2">{term.name}</span>
 								<span class="shrink-0 font-semibold text-foreground"
@@ -254,18 +232,18 @@
 					Replace my data and import
 				</Button>
 			</div>
-		{:else if step === 'success'}
+		{:else}
 			<div class="space-y-3 py-2 text-center sm:py-4">
 				<div
 					class="mx-auto flex size-10 items-center justify-center rounded-full bg-primary/20 text-primary sm:size-12"
 				>
 					<CircleCheck class="size-5 sm:size-6" />
 				</div>
-				<DialogHeader class="items-center text-center">
-					<DialogTitle class="text-lg font-bold sm:text-xl">Import Complete</DialogTitle>
-				</DialogHeader>
+				<Dialog.Header class="items-center text-center">
+					<Dialog.Title class="text-lg font-bold sm:text-xl">Import Complete</Dialog.Title>
+				</Dialog.Header>
 				<p class="mx-auto max-w-sm text-xs leading-relaxed text-muted-foreground">
-					{#if isFromSlottle}
+					{#if preview.source === 'slottle'}
 						Check your terms and add or remove anything that doesn't match your flowchart.
 					{:else}
 						Electives and out-of-sequence courses were not included, so add those yourself. Remove
@@ -277,5 +255,5 @@
 				>
 			</div>
 		{/if}
-	</DialogContent>
-</Dialog>
+	</Dialog.Content>
+</Dialog.Root>

@@ -1,7 +1,32 @@
 import { isMotionReduced } from '$lib/motion';
 
+const EASE_RATE = 14;
+const MAX_FRAME_SECONDS = 0.1;
+const SETTLED_PX = 0.5;
+const END_SNAP_PX = 2;
+const STALLED_RATIO = 0.5;
+const MAX_STALLED_FRAMES = 3;
+const LINE_HEIGHT_PX = 16;
+
 export interface SmoothScrollController {
 	scrollTo: (position: number) => void;
+}
+
+/** True when the pointer is over something inside the node that scrolls vertically itself */
+function isOverVerticalScroller(start: EventTarget | null, node: HTMLElement): boolean {
+	let element = start as HTMLElement | null;
+	while (element && element !== node) {
+		const isOverflowing = element.scrollHeight > element.clientHeight;
+		if (isOverflowing && /^(auto|scroll)$/.test(getComputedStyle(element).overflowY)) return true;
+		element = element.parentElement;
+	}
+	return false;
+}
+
+function wheelPixels(e: WheelEvent, pageWidth: number): number {
+	if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) return e.deltaY * LINE_HEIGHT_PX;
+	if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) return e.deltaY * pageWidth;
+	return e.deltaY;
 }
 
 export function smoothScroll(
@@ -17,54 +42,51 @@ export function smoothScroll(
 		return Math.max(0, node.scrollWidth - node.clientWidth);
 	}
 
+	function clampScroll(position: number): number {
+		return Math.max(0, Math.min(getMaxScroll(), position));
+	}
+
 	function handleNativeScroll() {
-		if (animationFrameId === null) {
-			const maxScroll = getMaxScroll();
-			targetScrollLeft = Math.max(0, Math.min(maxScroll, node.scrollLeft));
-		}
+		if (animationFrameId === null) targetScrollLeft = clampScroll(node.scrollLeft);
+	}
+
+	function startScroll() {
+		animationFrameId ??= requestAnimationFrame(stepScroll);
+	}
+
+	function stopScroll() {
+		targetScrollLeft = node.scrollLeft;
+		animationFrameId = null;
+		lastTime = null;
+		stalledFrames = 0;
 	}
 
 	function stepScroll(timestamp: number) {
 		if (lastTime === null) lastTime = timestamp;
-		const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+		const elapsedSeconds = Math.min((timestamp - lastTime) / 1000, MAX_FRAME_SECONDS);
 		lastTime = timestamp;
 
 		const current = node.scrollLeft;
 		const maxScroll = getMaxScroll();
+		const boundedTarget = clampScroll(targetScrollLeft);
+		const remaining = boundedTarget - current;
 
-		const boundedTarget = Math.max(0, Math.min(maxScroll, targetScrollLeft));
-		const diff = boundedTarget - current;
-
-		if (Math.abs(diff) < 0.5) {
-			if (maxScroll > 0 && targetScrollLeft >= maxScroll - 2) {
-				node.scrollLeft = node.scrollWidth;
-			} else {
-				node.scrollLeft = boundedTarget;
-			}
-
-			targetScrollLeft = node.scrollLeft;
-			animationFrameId = null;
-			lastTime = null;
-			stalledFrames = 0;
+		if (Math.abs(remaining) < SETTLED_PX) {
+			const isAtEnd = maxScroll > 0 && targetScrollLeft >= maxScroll - END_SNAP_PX;
+			node.scrollLeft = isAtEnd ? node.scrollWidth : boundedTarget;
+			stopScroll();
 			return;
 		}
 
-		const lerp = 1 - Math.exp(-14 * dt);
-		const intendedDelta = diff * lerp;
+		const intendedDelta = remaining * (1 - Math.exp(-EASE_RATE * elapsedSeconds));
 		node.scrollLeft = current + intendedDelta;
 		const actualDelta = node.scrollLeft - current;
 
-		if (Math.abs(actualDelta) < Math.abs(intendedDelta) * 0.5) {
-			stalledFrames++;
-			if (stalledFrames >= 3) {
-				targetScrollLeft = node.scrollLeft;
-				animationFrameId = null;
-				lastTime = null;
-				stalledFrames = 0;
-				return;
-			}
-		} else {
-			stalledFrames = 0;
+		const isStalled = Math.abs(actualDelta) < Math.abs(intendedDelta) * STALLED_RATIO;
+		stalledFrames = isStalled ? stalledFrames + 1 : 0;
+		if (stalledFrames >= MAX_STALLED_FRAMES) {
+			stopScroll();
+			return;
 		}
 
 		animationFrameId = requestAnimationFrame(stepScroll);
@@ -72,71 +94,35 @@ export function smoothScroll(
 
 	function handleWheelScroll(e: WheelEvent) {
 		if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-		if (e.deltaY === 0) return;
-
-		let target = e.target as HTMLElement | null;
-		while (target && target !== node) {
-			if (target.scrollHeight > target.clientHeight) {
-				const overflowY = getComputedStyle(target).overflowY;
-				if (overflowY === 'auto' || overflowY === 'scroll') return;
-			}
-			target = target.parentElement;
-		}
+		if (e.deltaY === 0 || isOverVerticalScroller(e.target, node)) return;
 
 		e.preventDefault();
 
-		let delta = e.deltaY;
-		if (e.deltaMode === 1) delta *= 16;
-		else if (e.deltaMode === 2) delta *= node.clientWidth;
-
-		const maxScroll = getMaxScroll();
-
-		if (animationFrameId === null) {
-			targetScrollLeft = Math.max(0, Math.min(maxScroll, node.scrollLeft));
-		}
-
-		targetScrollLeft = Math.max(0, Math.min(maxScroll, targetScrollLeft + delta));
+		const origin = animationFrameId === null ? clampScroll(node.scrollLeft) : targetScrollLeft;
+		targetScrollLeft = clampScroll(origin + wheelPixels(e, node.clientWidth));
 
 		// Easing repaints the whole area every frame, which software rendering can't keep up with
-		if (isMotionReduced()) {
-			node.scrollLeft = targetScrollLeft;
-			return;
-		}
-
-		if (animationFrameId === null) {
-			lastTime = null;
-			animationFrameId = requestAnimationFrame(stepScroll);
-		}
+		if (isMotionReduced()) node.scrollLeft = targetScrollLeft;
+		else startScroll();
 	}
 
 	function scrollTo(position: number) {
 		targetScrollLeft = position;
 
-		if (isMotionReduced()) {
-			node.scrollLeft = Math.min(position, node.scrollWidth);
-			return;
-		}
-
-		if (animationFrameId === null) {
-			lastTime = null;
-			animationFrameId = requestAnimationFrame(stepScroll);
-		}
+		if (isMotionReduced()) node.scrollLeft = Math.min(position, node.scrollWidth);
+		else startScroll();
 	}
 
 	node.addEventListener('wheel', handleWheelScroll, { passive: false });
 	node.addEventListener('scroll', handleNativeScroll, { passive: true });
 
-	if (onReady) {
-		onReady({ scrollTo });
-	}
+	onReady?.({ scrollTo });
 
 	return {
 		destroy() {
 			node.removeEventListener('wheel', handleWheelScroll);
 			node.removeEventListener('scroll', handleNativeScroll);
-			if (animationFrameId !== null) {
-				cancelAnimationFrame(animationFrameId);
-			}
+			if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
 		}
 	};
 }
