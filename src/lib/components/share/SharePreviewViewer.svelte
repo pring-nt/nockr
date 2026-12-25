@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ShareConfig } from '$lib/schemas';
-	import type { ShareData, SharePhoto } from '$lib/logic/share';
+	import type { ShareData } from '$lib/logic/share';
+	import type { SharePhoto } from '$lib/logic/shareImage';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { Minus, Plus, X } from 'lucide-svelte';
@@ -51,12 +52,11 @@
 	);
 
 	$effect(() => {
-		if (open) {
-			zoom = 1;
-			x = 0;
-			y = 0;
-			pointers.clear();
-		}
+		if (!open) return;
+		zoom = 1;
+		x = 0;
+		y = 0;
+		pointers.clear();
 	});
 
 	function panTo(nextX: number, nextY: number) {
@@ -133,6 +133,12 @@
 	}
 </script>
 
+{#snippet zoomButton(label: string, Icon: typeof Plus, disabled: boolean, onclick: () => void)}
+	<Button variant="ghost" size="icon" class="size-9" aria-label={label} {disabled} {onclick}>
+		<Icon class="size-4" />
+	</Button>
+{/snippet}
+
 <Dialog.Root bind:open>
 	<Dialog.Content
 		showCloseButton={false}
@@ -172,27 +178,9 @@
 		<div
 			class="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-border/40 bg-(--surface)/90 p-1 text-(--text) shadow-md"
 		>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="size-9"
-				aria-label="Zoom out"
-				disabled={zoom <= 1}
-				onclick={() => zoomAt(zoom / BUTTON_STEP)}
-			>
-				<Minus class="size-4" />
-			</Button>
+			{@render zoomButton('Zoom out', Minus, zoom <= 1, () => zoomAt(zoom / BUTTON_STEP))}
 			<span class="w-12 text-center font-mono text-[11px]">{Math.round(zoom * 100)}%</span>
-			<Button
-				variant="ghost"
-				size="icon"
-				class="size-9"
-				aria-label="Zoom in"
-				disabled={zoom >= MAX_ZOOM}
-				onclick={() => zoomAt(zoom * BUTTON_STEP)}
-			>
-				<Plus class="size-4" />
-			</Button>
+			{@render zoomButton('Zoom in', Plus, zoom >= MAX_ZOOM, () => zoomAt(zoom * BUTTON_STEP))}
 		</div>
 
 		<!-- The stage can be any photo, so this needs its own surface to stay visible -->

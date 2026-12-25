@@ -2,7 +2,6 @@ import {
 	DEFAULT_PROGRAM_UNITS,
 	MAX_PROGRAM_UNITS,
 	type AppState,
-	type HonorTier,
 	type UniversitySettings
 } from '$lib/schemas';
 import { isPassingGrade } from './gpa';
@@ -29,19 +28,11 @@ export type GradeStepResult =
 	| { status: 'disqualified'; isDisqualified?: boolean }
 	| { status: 'complete' };
 
-export type GradeStepRow = {
-	grade: number;
-	isFailing: boolean;
-	result: GradeStepResult;
-};
+const GRADE_TOLERANCE = 0.0001;
 
-export type UnitCalcOutput = {
-	targetLabel?: string;
-	targetCGPA: number;
-	remaining: number;
-	bestGrade: number;
-	rows: GradeStepRow[];
-};
+function isSameGrade(a: number, b: number): boolean {
+	return Math.abs(a - b) < GRADE_TOLERANCE;
+}
 
 function round3(n: number): number {
 	return Math.round(n * 1000) / 1000;
@@ -57,26 +48,18 @@ export function generateGradeSteps(settings: UniversitySettings): number[] {
 	const decimals = String(gradeStep).split('.')[1]?.length ?? 2;
 	const round = (n: number) => parseFloat(n.toFixed(decimals));
 
-	const steps: number[] = [];
+	const isAscending = gradeDirection === 'ascending';
+	const [best, worst] = isAscending ? [gradeMax, gradeMin] : [gradeMin, gradeMax];
+	const step = isAscending ? -gradeStep : gradeStep;
+	const isInScale = (grade: number) =>
+		isAscending ? grade >= worst - GRADE_TOLERANCE : grade <= worst + GRADE_TOLERANCE;
 
-	if (gradeDirection === 'ascending') {
-		let g = round(gradeMax);
-		while (g >= gradeMin - 0.0001) {
-			steps.push(round(g));
-			g = round(g - gradeStep);
-		}
-	} else {
-		let g = round(gradeMin);
-		while (g <= gradeMax + 0.0001) {
-			steps.push(round(g));
-			g = round(g + gradeStep);
-		}
-	}
+	const steps: number[] = [];
+	for (let grade = round(best); isInScale(grade); grade = round(grade + step)) steps.push(grade);
 
 	if (
-		failingGrade !== null &&
-		failingGrade !== undefined &&
-		!steps.some((s) => Math.abs(s - failingGrade) < 0.0001)
+		typeof failingGrade === 'number' &&
+		!steps.some((grade) => isSameGrade(grade, failingGrade))
 	) {
 		steps.push(failingGrade);
 	}
@@ -101,12 +84,9 @@ export function calcAtGrade(
 	const isAscending = settings.gradeDirection === 'ascending';
 	const bestGrade = isAscending ? settings.gradeMax : settings.gradeMin;
 
-	// Determines if the grade being tested is a failing grade under university rules
 	const isTestingFailing =
 		!isPassingGrade(targetGrade, settings) ||
-		(settings.failingGrade !== null &&
-			settings.failingGrade !== undefined &&
-			Math.abs(targetGrade - settings.failingGrade) < 0.0001);
+		(settings.failingGrade !== null && isSameGrade(targetGrade, settings.failingGrade));
 
 	// Latin Honors No-Fail Policy Disqualification Check (flagged without stopping math)
 	const isDisqualified = Boolean(
@@ -117,7 +97,9 @@ export function calcAtGrade(
 	const finalTotalAttempted = attemptedUnits + remaining;
 
 	const meetsTarget = (projected: number) =>
-		isAscending ? projected >= targetCGPA - 0.0001 : projected <= targetCGPA + 0.0001;
+		isAscending
+			? projected >= targetCGPA - GRADE_TOLERANCE
+			: projected <= targetCGPA + GRADE_TOLERANCE;
 
 	// 1. Check if overall target CGPA is mathematically achievable even with top grades
 	const bestCaseCGPA = (currentPoints + remaining * bestGrade) / finalTotalAttempted;
@@ -127,11 +109,7 @@ export function calcAtGrade(
 
 	// 2. Check if all remaining units at targetGrade satisfies the target
 	const targetAllCGPA = (currentPoints + remaining * targetGrade) / finalTotalAttempted;
-	if (meetsTarget(targetAllCGPA)) {
-		return { status: 'already', projectedCGPA: round3(targetAllCGPA), isDisqualified };
-	}
-
-	if (Math.abs(targetGrade - bestGrade) < 1e-8) {
+	if (meetsTarget(targetAllCGPA) || Math.abs(targetGrade - bestGrade) < 1e-8) {
 		return { status: 'already', projectedCGPA: round3(targetAllCGPA), isDisqualified };
 	}
 
@@ -147,56 +125,4 @@ export function calcAtGrade(
 	);
 
 	return { status: 'ok', maxUnits, remainingAtBest, projectedCGPA, isDisqualified };
-}
-
-export function calcUnitTable(
-	cgpa: number,
-	unitsEarned: number,
-	totalUnits: number,
-	target: HonorTier | number,
-	settings: UniversitySettings,
-	attemptedUnits: number = unitsEarned,
-	hasFailingGrade: boolean = false
-): UnitCalcOutput {
-	const remaining = Math.max(0, totalUnits - unitsEarned);
-	const bestGrade = settings.gradeDirection === 'ascending' ? settings.gradeMax : settings.gradeMin;
-
-	const isHonorTarget = typeof target !== 'number';
-	const targetCGPA =
-		typeof target === 'number'
-			? target
-			: settings.gradeDirection === 'ascending'
-				? target.lowerBound
-				: target.upperBound;
-
-	const targetLabel = typeof target === 'number' ? undefined : target.label;
-	const steps = generateGradeSteps(settings);
-
-	const rows: GradeStepRow[] = steps.map((grade) => ({
-		grade,
-		isFailing:
-			!isPassingGrade(grade, settings) ||
-			(settings.failingGrade !== null &&
-				settings.failingGrade !== undefined &&
-				Math.abs(grade - settings.failingGrade) < 0.0001),
-		result: calcAtGrade(
-			cgpa,
-			unitsEarned,
-			totalUnits,
-			targetCGPA,
-			grade,
-			settings,
-			attemptedUnits,
-			hasFailingGrade,
-			isHonorTarget
-		)
-	}));
-
-	return {
-		targetLabel,
-		targetCGPA,
-		remaining,
-		bestGrade,
-		rows
-	};
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
 	import { appStore } from '$lib/stores/appState';
 	import { tween } from '$lib/motion';
 	import ChecklistDrawer from '$lib/components/plan/ChecklistDrawer.svelte';
@@ -7,22 +8,14 @@
 	import PlanDeck from '$lib/components/plan/PlanDeck.svelte';
 
 	let panelOpen = $derived($appStore.ui?.checklistPanelOpen ?? true);
-	let isPhone = $state(false);
-
-	$effect(() => {
-		const query = window.matchMedia('(max-width: 767px)');
-		const sync = () => (isPhone = query.matches);
-		sync();
-		query.addEventListener('change', sync);
-		return () => query.removeEventListener('change', sync);
-	});
+	const phone = new MediaQuery('max-width: 767px');
 </script>
 
 <svelte:head>
 	<title>Flowchart Planner — Nockr</title>
 </svelte:head>
 
-{#if isPhone}
+{#if phone.current}
 	<div class="flex h-[calc(100dvh-var(--header-height,56px))] flex-col overflow-hidden">
 		<PlanDeck />
 		<ChecklistDrawer />

@@ -5,9 +5,15 @@
 	import { Database, GraduationCap, Palette } from 'lucide-svelte';
 
 	const sections = [
-		{ id: 'appearance', label: 'Appearance', icon: Palette },
-		{ id: 'university', label: 'University', icon: GraduationCap },
-		{ id: 'data', label: 'Data', icon: Database }
+		{ id: 'appearance', label: 'Appearance', icon: Palette, content: ThemeSettings },
+		{ id: 'university', label: 'University', icon: GraduationCap, content: UniversitySettingsForm },
+		{
+			id: 'data',
+			label: 'Data',
+			title: 'Data and Backup',
+			icon: Database,
+			content: DataSettings
+		}
 	];
 </script>
 
@@ -40,20 +46,12 @@
 		</nav>
 
 		<div class="min-w-0 space-y-4 sm:space-y-6">
-			<section id="appearance" class="glass scroll-mt-6 space-y-4 rounded-xl p-4 sm:p-6">
-				<h2 class="text-base font-semibold text-foreground">Appearance</h2>
-				<ThemeSettings />
-			</section>
-
-			<section id="university" class="glass scroll-mt-6 space-y-4 rounded-xl p-4 sm:p-6">
-				<h2 class="text-base font-semibold text-foreground">University</h2>
-				<UniversitySettingsForm />
-			</section>
-
-			<section id="data" class="glass scroll-mt-6 space-y-4 rounded-xl p-4 sm:p-6">
-				<h2 class="text-base font-semibold text-foreground">Data and Backup</h2>
-				<DataSettings />
-			</section>
+			{#each sections as { id, label, title, content: Content } (id)}
+				<section {id} class="glass scroll-mt-6 space-y-4 rounded-xl p-4 sm:p-6">
+					<h2 class="text-base font-semibold text-foreground">{title ?? label}</h2>
+					<Content />
+				</section>
+			{/each}
 		</div>
 	</div>
 </div>

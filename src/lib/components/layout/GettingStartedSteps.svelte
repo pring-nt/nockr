@@ -5,6 +5,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Check, FileSpreadsheet, Plus } from 'lucide-svelte';
+	import { SCHOOLS } from '$lib/components/settings/schools';
 	import { appStore } from '$lib/stores/appState';
 	import { isProgramUnitsSet, isValidProgramUnits } from '$lib/logic/unitCalc';
 	import { cn } from '$lib/utils.js';
@@ -13,13 +14,20 @@
 	let { onClose, onImport }: { onClose: () => void; onImport: () => void } = $props();
 
 	const schools: { mode: UniversityMode; label: string; name: string }[] = [
-		{ mode: 'dlsu', label: 'DLSU', name: 'De La Salle University' },
-		{ mode: 'up', label: 'UP', name: 'University of the Philippines' },
-		{ mode: 'ust', label: 'UST', name: 'University of Santo Tomas' },
-		{ mode: 'admu', label: 'ADMU', name: 'Ateneo de Manila University' },
+		...SCHOOLS,
 		{ mode: 'custom', label: 'Custom', name: 'Use your own grading rules' }
 	];
-	const stepCount = 3;
+	const steps = [
+		{
+			title: 'Which school are you from?',
+			description: 'This sets your grading scale and honors rules.'
+		},
+		{
+			title: 'How many units is your program?',
+			description: 'Your curriculum or flowchart will have the total.'
+		},
+		{ title: 'Add your grades', description: 'Your TGPA and CGPA update as you type.' }
+	];
 
 	let step = $state(1);
 	let units = $state<number | null>(
@@ -45,32 +53,44 @@
 	}
 </script>
 
+{#snippet startOption(
+	Icon: typeof Plus,
+	title: string,
+	description: string,
+	isRecommended: boolean,
+	onclick: () => void
+)}
+	<button
+		type="button"
+		{onclick}
+		class={cn(
+			'flex w-full cursor-pointer gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none',
+			isRecommended
+				? 'border-primary/30 bg-primary/10 hover:bg-primary/20'
+				: 'border-muted-foreground/20 bg-muted/50 hover:bg-muted/80'
+		)}
+	>
+		<Icon size={16} class="mt-0.5 shrink-0 text-primary" />
+		<span class="space-y-0.5">
+			<span class="block text-sm font-semibold text-foreground">{title}</span>
+			<span class="block text-xs leading-relaxed text-muted-foreground">{description}</span>
+		</span>
+	</button>
+{/snippet}
+
 <Dialog.Header class="space-y-3 text-left">
 	<div class="flex gap-1.5 pr-8" aria-hidden="true">
-		{#each { length: stepCount }, i (i)}
+		{#each steps, i}
 			<span class={cn('h-1 flex-1 rounded-full', i < step ? 'bg-primary' : 'bg-muted/60')}></span>
 		{/each}
 	</div>
 
 	<div class="space-y-1">
 		<Dialog.Title class="text-lg font-bold sm:text-xl">
-			{#if step === 1}
-				Which school are you from?
-			{:else if step === 2}
-				How many units is your program?
-			{:else}
-				Add your grades
-			{/if}
+			{steps[step - 1].title}
 		</Dialog.Title>
 		<Dialog.Description class="text-xs text-muted-foreground">
-			Step {step} of {stepCount}.
-			{#if step === 1}
-				This sets your grading scale and honors rules.
-			{:else if step === 2}
-				Your curriculum or flowchart will have the total.
-			{:else}
-				Your TGPA and CGPA update as you type.
-			{/if}
+			Step {step} of {steps.length}. {steps[step - 1].description}
 		</Dialog.Description>
 	</div>
 </Dialog.Header>
@@ -128,36 +148,24 @@
 		</button>
 	{:else}
 		{#if mode === 'dlsu'}
-			<button
-				type="button"
-				onclick={onImport}
-				class="flex w-full cursor-pointer gap-3 rounded-lg border border-primary/30 bg-primary/10 p-3 text-left transition-colors hover:bg-primary/20 focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
-			>
-				<FileSpreadsheet size={16} class="mt-0.5 shrink-0 text-primary" />
-				<span class="space-y-0.5">
-					<span class="block text-sm font-semibold text-foreground">Import from ArchersHub</span>
-					<span class="block text-xs leading-relaxed text-muted-foreground">
-						Brings in your grade history and fills your checklist. Electives aren't included, and
-						some courses may not be on your flowchart, so check your terms afterward.
-					</span>
-				</span>
-			</button>
+			{@render startOption(
+				FileSpreadsheet,
+				'Import from ArchersHub',
+				"Brings in your grade history and fills your checklist. Electives aren't included, and " +
+					'some courses may not be on your flowchart, so check your terms afterward.',
+				true,
+				onImport
+			)}
 		{/if}
 
 		{#if termCount === 0}
-			<button
-				type="button"
-				onclick={addFirstTerm}
-				class="flex w-full cursor-pointer gap-3 rounded-lg border border-muted-foreground/20 bg-muted/50 p-3 text-left transition-colors hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
-			>
-				<Plus size={16} class="mt-0.5 shrink-0 text-primary" />
-				<span class="space-y-0.5">
-					<span class="block text-sm font-semibold text-foreground">Add my first term</span>
-					<span class="block text-xs leading-relaxed text-muted-foreground">
-						Enter your courses, units, and grades. Courses with no grade yet stay out of your GPA.
-					</span>
-				</span>
-			</button>
+			{@render startOption(
+				Plus,
+				'Add my first term',
+				'Enter your courses, units, and grades. Courses with no grade yet stay out of your GPA.',
+				false,
+				addFirstTerm
+			)}
 		{:else}
 			<p class="text-xs text-muted-foreground">
 				You have {termCount}

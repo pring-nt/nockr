@@ -34,15 +34,10 @@
 {/if}
 
 {#if data.honor}
-	<p
-		class="share-hero mt-1 w-fit font-serif leading-[1.3] {data.honor.length > 14
-			? 'text-[46px]'
-			: 'text-[64px]'}"
-	>
-		<ShareHonorText text={data.honor} />
-	</p>
+	<ShareHonorText
+		text={data.honor}
+		class="mt-1 {data.honor.length > 14 ? 'text-[46px]' : 'text-[64px]'}"
+	/>
 {/if}
 
-{#if data.cgpa}
-	<ShareRows rows={[data.cgpa]} class="mt-3" />
-{/if}
+<ShareRows rows={data.cgpa} class="mt-3" />

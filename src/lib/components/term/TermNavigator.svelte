@@ -10,43 +10,32 @@
 		Eye
 	} from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { removeTerm } from '$lib/logic/terms';
 	import TermCard from '$lib/components/term/TermCard.svelte';
-	import TermReorderDialog from '$lib/components/term/TermReorderDialog.svelte';
+	import TermReorderButton from '$lib/components/term/TermReorderButton.svelte';
+	import { addTerm, deleteTerm } from '$lib/components/term/termEdits';
 	import { tick } from 'svelte';
 	import { enter, enterStagger } from '$lib/motion';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { smoothScroll } from '$lib/actions/smoothScroll';
 
-	let viewMode = $derived($appStore.ui?.cardViewMode ?? 'focus');
-	let isReorderOpen = $state(false);
+	const VIEW_MODES = [
+		{ mode: 'focus', label: 'Focus', Icon: Eye },
+		{ mode: 'grid', label: 'All', Icon: LayoutGrid }
+	] as const;
 
-	function setViewMode(mode: 'focus' | 'grid') {
-		appStore.update((state) => ({
-			...state,
-			ui: {
-				...state.ui,
-				cardViewMode: mode
-			}
-		}));
-	}
+	// The first scroll waits longer, for the page to finish laying out
+	const FIRST_SCROLL_DELAY_MS = 100;
+	const SCROLL_DELAY_MS = 50;
+
+	let terms = $derived($appStore.terms);
+	let viewMode = $derived($appStore.ui?.cardViewMode ?? 'focus');
 
 	// Active term derived directly from SvelteKit's reactive page.url
-	let activeTermId = $derived.by(() => {
-		const terms = $appStore.terms;
-		if (terms.length === 0) return null;
-
-		const urlTermId = page.url.searchParams.get('termId');
-		if (urlTermId && terms.some((t) => t.id === urlTermId)) {
-			return urlTermId;
-		}
-
-		return terms[0].id;
-	});
-
-	let activeTermIndex = $derived($appStore.terms.findIndex((t) => t.id === activeTermId));
-	let activeTerm = $derived($appStore.terms.find((t) => t.id === activeTermId));
+	let urlTermId = $derived(page.url.searchParams.get('termId'));
+	let activeTerm = $derived(terms.find((term) => term.id === urlTermId) ?? terms.at(0));
+	let activeTermId = $derived(activeTerm?.id ?? null);
+	let activeTermIndex = $derived(terms.findIndex((term) => term.id === activeTermId));
 
 	// Update URL parameter via SvelteKit router without full page reloads
 	function setTerm(id: string | null) {
@@ -61,94 +50,47 @@
 	// Scroll active item into view when term or view mode changes
 	$effect(() => {
 		const id = activeTermId;
-		const mode = viewMode;
+		const isGrid = viewMode === 'grid';
 		const hasExplicitUrlTermId = Boolean(page.url.searchParams.get('termId'));
 
 		if (!id) return;
 
-		if (mode === 'grid' && !hasExplicitUrlTermId) {
+		if (isGrid && !hasExplicitUrlTermId) {
 			isInitialLoad = false;
 			return;
 		}
 
-		const scrollBehavior = isInitialLoad ? 'auto' : 'smooth';
+		const behavior = isInitialLoad ? 'auto' : 'smooth';
+		const delay = isInitialLoad ? FIRST_SCROLL_DELAY_MS : SCROLL_DELAY_MS;
 
-		tick().then(() => {
-			setTimeout(
-				() => {
-					const targetId = mode === 'grid' ? `term-card-${id}` : `term-pill-${id}`;
-					const element = document.getElementById(targetId);
+		function scrollToActive() {
+			const element = document.getElementById(isGrid ? `term-card-${id}` : `term-pill-${id}`);
+			element?.scrollIntoView({ behavior, block: isGrid ? 'start' : 'nearest', inline: 'nearest' });
+			isInitialLoad = false;
+		}
 
-					if (element) {
-						element.scrollIntoView({
-							behavior: scrollBehavior,
-							block: mode === 'grid' ? 'start' : 'nearest',
-							inline: 'nearest'
-						});
-					}
-					isInitialLoad = false;
-				},
-				isInitialLoad ? 100 : 50
-			);
-		});
+		tick().then(() => setTimeout(scrollToActive, delay));
 	});
 
-	// Term CRUD
-	function addTerm() {
-		const newId = crypto.randomUUID();
-		appStore.update((state) => ({
-			...state,
-			terms: [...state.terms, { id: newId, name: `Term ${state.terms.length + 1}`, courses: [] }]
-		}));
-		setTerm(newId);
+	function addAndShowTerm() {
+		setTerm(addTerm());
 	}
 
-	function deleteTerm(id: string) {
-		const terms = $appStore.terms;
-		const idx = terms.findIndex((t) => t.id === id);
-
+	function removeTerm(id: string) {
 		if (activeTermId === id) {
-			if (idx > 0) {
-				setTerm(terms[idx - 1].id);
-			} else if (idx < terms.length - 1) {
-				setTerm(terms[idx + 1].id);
-			} else {
-				setTerm(null);
-			}
+			const neighbor = terms[activeTermIndex - 1] ?? terms[activeTermIndex + 1];
+			setTerm(neighbor?.id ?? null);
 		}
-
-		appStore.update((state) => ({
-			...state,
-			terms: removeTerm(state.terms, id)
-		}));
+		deleteTerm(id);
 	}
 
-	function renameTerm(id: string, name: string) {
-		appStore.update((state) => ({
-			...state,
-			terms: state.terms.map((t) => (t.id === id ? { ...t, name } : t))
-		}));
-	}
-
-	// Navigation
-	function prevTerm() {
-		if (activeTermIndex > 0) {
-			setTerm($appStore.terms[activeTermIndex - 1].id);
-		}
-	}
-
-	function nextTerm() {
-		if (activeTermIndex < $appStore.terms.length - 1) {
-			setTerm($appStore.terms[activeTermIndex + 1].id);
-		}
-	}
-
-	function switchToGrid() {
-		setViewMode('grid');
+	function stepTerm(direction: -1 | 1) {
+		const target = terms[activeTermIndex + direction];
+		if (target) setTerm(target.id);
 	}
 </script>
 
-{#if $appStore.terms.length === 0}
+{#if terms.length === 0}
 	<!-- Empty State -->
 	<div class="glass mt-8 space-y-3 rounded-xl border-border/30 px-4 py-12 text-center">
 		<div
@@ -162,7 +104,7 @@
 				Add your first academic term to start tracking grades
 			</p>
 		</div>
-		<Button onclick={addTerm} variant="default" size="sm" class="mt-4 gap-2">
+		<Button onclick={addAndShowTerm} variant="default" size="sm" class="mt-4 gap-2">
 			<Plus size={16} /> Add Term
 		</Button>
 	</div>
@@ -173,12 +115,12 @@
 			use:smoothScroll
 			class="flex flex-1 scrollbar-thin scrollbar-thumb-muted-foreground/20 scrollbar-track-transparent items-center gap-2 overflow-x-auto overscroll-x-contain pb-2 max-sm:[scrollbar-width:none]!"
 		>
-			{#each $appStore.terms as term (term.id)}
+			{#each terms as term (term.id)}
 				<button
 					id="term-pill-{term.id}"
 					onclick={() => {
 						setTerm(String(term.id));
-						setViewMode('focus');
+						appStore.setUi({ cardViewMode: 'focus' });
 					}}
 					class="shrink-0 rounded-md px-4 py-1.5 text-sm font-medium transition-all
                   {activeTermId === term.id && viewMode === 'focus'
@@ -193,40 +135,28 @@
 		<div
 			class="flex shrink-0 items-center gap-1 self-start rounded-lg border border-border/40 bg-muted/30 p-1 sm:self-auto"
 		>
-			<Button
-				variant={viewMode === 'focus' ? 'secondary' : 'ghost'}
-				size="sm"
-				class="h-7 px-2.5"
-				onclick={() => setViewMode('focus')}
-			>
-				<Eye size={14} class="mr-1.5" />
-				<span class="text-xs">Focus</span>
-			</Button>
-			<Button
-				variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
-				size="sm"
-				class="h-7 px-2.5"
-				onclick={switchToGrid}
-			>
-				<LayoutGrid size={14} class="mr-1.5" />
-				<span class="text-xs">All</span>
-			</Button>
-			{#if $appStore.terms.length > 1}
+			{#each VIEW_MODES as { mode, label, Icon } (mode)}
 				<Button
-					variant="ghost"
-					size="icon"
-					class="h-7 w-7 text-muted-foreground hover:text-foreground"
-					aria-label="Reorder terms"
-					title="Reorder terms"
-					onclick={() => (isReorderOpen = true)}
+					variant={viewMode === mode ? 'secondary' : 'ghost'}
+					size="sm"
+					class="h-7 px-2.5"
+					onclick={() => appStore.setUi({ cardViewMode: mode })}
 				>
-					<ArrowLeftRight size={14} />
+					<Icon size={14} class="mr-1.5" />
+					<span class="text-xs">{label}</span>
 				</Button>
-			{/if}
+			{/each}
+			<TermReorderButton
+				variant="ghost"
+				size="icon"
+				class="h-7 w-7 text-muted-foreground hover:text-foreground"
+				aria-label="Reorder terms"
+				title="Reorder terms"
+			>
+				<ArrowLeftRight size={14} />
+			</TermReorderButton>
 		</div>
 	</div>
-
-	<TermReorderDialog bind:open={isReorderOpen} />
 
 	<!-- Focus View -->
 	{#if viewMode === 'focus' && activeTerm}
@@ -235,20 +165,20 @@
 				<Button
 					variant="ghost"
 					size="sm"
-					onclick={prevTerm}
+					onclick={() => stepTerm(-1)}
 					disabled={activeTermIndex <= 0}
 					class="h-7 gap-1 px-2"
 				>
 					<ChevronLeft size={14} /> Prev
 				</Button>
 				<span class="font-medium">
-					Term {activeTermIndex + 1} of {$appStore.terms.length}
+					Term {activeTermIndex + 1} of {terms.length}
 				</span>
 				<Button
 					variant="ghost"
 					size="sm"
-					onclick={nextTerm}
-					disabled={activeTermIndex >= $appStore.terms.length - 1}
+					onclick={() => stepTerm(1)}
+					disabled={activeTermIndex >= terms.length - 1}
 					class="h-7 gap-1 px-2"
 				>
 					Next <ChevronRight size={14} />
@@ -258,11 +188,7 @@
 			{#key activeTermId}
 				{@const term = activeTerm}
 				<div use:enter>
-					<TermCard
-						{term}
-						onDelete={() => deleteTerm(term.id)}
-						onRename={(name) => renameTerm(term.id, name)}
-					/>
+					<TermCard {term} onDelete={() => removeTerm(term.id)} />
 				</div>
 			{/key}
 		</div>
@@ -270,13 +196,9 @@
 		<!-- Grid View -->
 	{:else if viewMode === 'grid'}
 		<div use:enterStagger class="space-y-6">
-			{#each $appStore.terms as term (term.id)}
+			{#each terms as term (term.id)}
 				<div id="term-card-{term.id}" class="scroll-mt-20">
-					<TermCard
-						{term}
-						onDelete={() => deleteTerm(term.id)}
-						onRename={(name) => renameTerm(term.id, name)}
-					/>
+					<TermCard {term} onDelete={() => removeTerm(term.id)} />
 				</div>
 			{/each}
 		</div>
@@ -284,7 +206,7 @@
 
 	<!-- Add Term -->
 	<Button
-		onclick={addTerm}
+		onclick={addAndShowTerm}
 		variant="ghost"
 		class="glass mt-4 w-full gap-2 border border-border/30 py-5 text-foreground hover:bg-muted/30"
 	>

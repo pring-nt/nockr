@@ -2,14 +2,14 @@
 	let {
 		label,
 		value,
-		min,
-		max,
+		min = 0,
+		max = 100,
 		onChange
 	}: {
 		label: string;
 		value: number;
-		min: number;
-		max: number;
+		min?: number;
+		max?: number;
 		onChange: (value: number) => void;
 	} = $props();
 

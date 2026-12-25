@@ -15,23 +15,12 @@
 {/if}
 
 {#if data.honor}
-	<p
-		class="share-hero mt-1 w-fit font-serif leading-[1.3] {data.honor.length > 14
-			? 'text-[52px]'
-			: 'text-[76px]'}"
-	>
-		<ShareHonorText text={data.honor} />
-	</p>
+	<ShareHonorText
+		text={data.honor}
+		class="mt-1 {data.honor.length > 14 ? 'text-[52px]' : 'text-[76px]'}"
+	/>
 {/if}
 
-{#if data.trend.length > 0}
-	<TrendLine points={data.trend} class="mt-6" />
-{/if}
-
-{#if data.courses.length > 0}
-	<ShareRows rows={data.courses} class="mt-6" />
-{/if}
-
-{#if data.cgpa}
-	<ShareRows rows={[data.cgpa]} class="mt-5" />
-{/if}
+<TrendLine points={data.trend} class="mt-6" />
+<ShareRows rows={data.courses} class="mt-6" />
+<ShareRows rows={data.cgpa} class="mt-5" />

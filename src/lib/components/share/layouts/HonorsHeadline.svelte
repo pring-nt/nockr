@@ -13,17 +13,14 @@
 			.filter((part) => part && part !== headline)
 			.join(' · ')
 	);
+
+	function headlineSize(length: number): string {
+		if (length > 18) return 'text-[60px]';
+		return length > 14 ? 'text-[80px]' : 'text-[104px]';
+	}
 </script>
 
-<p
-	class="share-hero w-fit font-serif leading-[1.3] {headline.length > 18
-		? 'text-[60px]'
-		: headline.length > 14
-			? 'text-[80px]'
-			: 'text-[104px]'}"
->
-	<ShareHonorText text={headline} />
-</p>
+<ShareHonorText text={headline} class={headlineSize(headline.length)} />
 
 {#if details}
 	<div class="mt-4">
@@ -31,14 +28,6 @@
 	</div>
 {/if}
 
-{#if data.trend.length > 0}
-	<TrendLine points={data.trend} class="mt-6" />
-{/if}
-
-{#if data.courses.length > 0}
-	<ShareRows rows={data.courses} class="mt-6" />
-{/if}
-
-{#if data.cgpa}
-	<ShareRows rows={[data.cgpa]} class="mt-5" />
-{/if}
+<TrendLine points={data.trend} class="mt-6" />
+<ShareRows rows={data.courses} class="mt-6" />
+<ShareRows rows={data.cgpa} class="mt-5" />

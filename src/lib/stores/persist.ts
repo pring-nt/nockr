@@ -1,4 +1,11 @@
 import { toast } from 'svelte-sonner';
+import { writable } from 'svelte/store';
+
+export const STORAGE_KEYS = {
+	state: 'nockr_state',
+	theme: 'nockr_theme',
+	share: 'nockr_share'
+} as const;
 
 const TOAST_ID = 'storage-failed';
 const failingKeys = new Set<string>();
@@ -20,4 +27,41 @@ export function saveToStorage(key: string, value: unknown) {
 			duration: Number.POSITIVE_INFINITY
 		});
 	}
+}
+
+/** A store that saves every change to localStorage */
+export function persistedStore<T>(key: string, initial: T) {
+	const { subscribe, set: setUnsaved, update: updateUnsaved } = writable(initial);
+
+	function set(value: T) {
+		saveToStorage(key, value);
+		setUnsaved(value);
+	}
+
+	function update(change: (current: T) => T) {
+		updateUnsaved((current) => {
+			const next = change(current);
+			saveToStorage(key, next);
+			return next;
+		});
+	}
+
+	/** Takes on changes from other tabs without saving them again. `read` gives null to skip one. */
+	function syncTabs(getDefault: () => T, read: (json: unknown) => T | null) {
+		if (typeof window === 'undefined') return;
+
+		window.addEventListener('storage', (e) => {
+			if (e.key !== key) return;
+			if (e.newValue === null) return setUnsaved(getDefault());
+
+			try {
+				const value = read(JSON.parse(e.newValue));
+				if (value !== null) setUnsaved(value);
+			} catch (error) {
+				console.error(`[Nockr] Failed to read ${key} from another tab:`, error);
+			}
+		});
+	}
+
+	return { subscribe, set, update, syncTabs };
 }

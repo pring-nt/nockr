@@ -29,82 +29,44 @@
 	}
 
 	$effect(() => {
-		if ($themeStore) {
-			applyTheme($themeStore);
-		}
+		applyTheme($themeStore);
 	});
 </script>
 
 <svelte:head>
 	<script>
 		(function () {
+			let isSoftwareRendered = true;
 			try {
 				const canvas = document.createElement('canvas');
 				const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-				if (!gl) {
-					document.documentElement.classList.add('no-gpu');
-				} else {
-					const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
-					if (debugInfo) {
-						const renderer = gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL).toLowerCase();
-						const softwareRenderers = [
-							'swiftshader',
-							'llvmpipe',
-							'software',
-							'basic render driver',
-							'softpipe',
-							'mesa offscreen'
-						];
-						if (softwareRenderers.some((sr) => renderer.includes(sr))) {
-							document.documentElement.classList.add('no-gpu');
-						}
-					}
-				}
+				const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+				const renderer = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : '';
+				isSoftwareRendered =
+					/swiftshader|llvmpipe|software|basic render driver|softpipe|mesa offscreen/.test(
+						renderer.toLowerCase()
+					);
 			} catch (e) {
-				document.documentElement.classList.add('no-gpu');
+				/* No WebGL at all, so the page is drawn on the CPU */
 			}
+			if (isSoftwareRendered) document.documentElement.classList.add('no-gpu');
 
 			/* Restore Theme State */
 			try {
-				let theme = null;
 				const rawTheme = localStorage.getItem('nockr_theme');
-				if (rawTheme) {
-					theme = JSON.parse(rawTheme);
-				} else {
-					const rawState = localStorage.getItem('nockr_state');
-					if (rawState) {
-						theme = JSON.parse(rawState)?.theme;
-					}
-				}
-
+				const theme = rawTheme
+					? JSON.parse(rawTheme)
+					: JSON.parse(localStorage.getItem('nockr_state') || 'null')?.theme;
 				if (!theme?.active) return;
 
 				const root = document.documentElement;
 				root.setAttribute('data-theme', theme.active);
+				if (theme.active !== 'custom') return;
 
-				if (theme.active === 'custom' && theme.custom) {
-					const vars = {
-						base: '--custom-base',
-						surface: '--custom-surface',
-						overlay: '--custom-overlay',
-						mutedColor: '--custom-muted-color',
-						subtle: '--custom-subtle',
-						text: '--custom-text',
-						love: '--custom-love',
-						gold: '--custom-gold',
-						rose: '--custom-rose',
-						pine: '--custom-pine',
-						foam: '--custom-foam',
-						iris: '--custom-iris',
-						highlightLow: '--custom-highlight-low',
-						highlightMed: '--custom-highlight-med',
-						highlightHigh: '--custom-highlight-high'
-					};
-					for (const [key, cssVar] of Object.entries(vars)) {
-						if (theme.custom[key]) {
-							root.style.setProperty(cssVar, theme.custom[key]);
-						}
-					}
+				/* mutedColor becomes --custom-muted-color */
+				for (const [key, color] of Object.entries(theme.custom || {})) {
+					const token = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+					if (color) root.style.setProperty('--custom-' + token, color);
 				}
 			} catch (e) {}
 		})();

@@ -1,9 +1,14 @@
 import { z } from 'zod';
-import { HonorTierSchema } from './honors';
-import { boundedText, MAX_LABEL } from './limits';
+import { boundedText, MAX_ID, MAX_LABEL } from './limits';
+
+export const HonorTierSchema = z.object({
+	id: boundedText(MAX_ID),
+	label: boundedText(MAX_LABEL),
+	lowerBound: z.number(),
+	upperBound: z.number()
+});
 
 export const UniversitySettingsSchema = z.object({
-	// Added 'up' to the allowed modes!
 	mode: z.enum(['dlsu', 'up', 'ust', 'admu', 'custom']).default('dlsu'),
 	gradeDirection: z.enum(['ascending', 'descending']).default('ascending'),
 	gradeMin: z.number().default(0),
@@ -24,5 +29,6 @@ export const UniversitySettingsSchema = z.object({
 	latinHonorsNoFailPolicy: z.boolean().default(true)
 });
 
+export type HonorTier = z.infer<typeof HonorTierSchema>;
 export type UniversitySettings = z.infer<typeof UniversitySettingsSchema>;
 export type UniversityMode = UniversitySettings['mode'];

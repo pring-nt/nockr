@@ -13,6 +13,7 @@
 		ThemeSettingsSchema,
 		type AppState
 	} from '$lib/schemas';
+	import { download, readPickedFile } from '$lib/files';
 
 	interface PendingBackup {
 		state: AppState;
@@ -25,58 +26,37 @@
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let pendingBackup = $state.raw<PendingBackup | null>(null);
 
-	let pendingTerms = $derived(pendingBackup?.state.terms.length ?? 0);
-	let pendingCourses = $derived(
-		pendingBackup?.state.terms.reduce((total, term) => total + term.courses.length, 0) ?? 0
-	);
+	let pendingTerms = $derived(pendingBackup?.state.terms ?? []);
+	let pendingCourses = $derived(pendingTerms.flatMap((term) => term.courses));
 
 	function exportState() {
-		const backupData = {
-			...$appStore,
-			theme: $themeStore,
-			share: $shareStore
-		};
-		const dataStr =
-			'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backupData, null, 2));
-		const downloadAnchor = document.createElement('a');
-		downloadAnchor.setAttribute('href', dataStr);
-		downloadAnchor.setAttribute(
-			'download',
-			`nockr-backup-${new Date().toISOString().split('T')[0]}.json`
+		const backup = { ...$appStore, theme: $themeStore, share: $shareStore };
+		const day = new Date().toISOString().split('T')[0];
+		download(
+			'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backup, null, 2)),
+			`nockr-backup-${day}.json`
 		);
-		document.body.appendChild(downloadAnchor);
-		downloadAnchor.click();
-		downloadAnchor.remove();
 	}
 
-	function importState(event: Event) {
-		const target = event.target as HTMLInputElement;
-		const file = target.files?.[0];
-		target.value = '';
-		if (!file) return;
+	async function importState(event: Event) {
+		const json = await readPickedFile(
+			event,
+			MAX_BACKUP_BYTES,
+			'That file is too large to be a Nockr backup, so nothing was changed.'
+		);
+		if (json === null) return;
 
-		if (file.size > MAX_BACKUP_BYTES) {
-			toast.error('That file is too large to be a Nockr backup, so nothing was changed.');
-			return;
-		}
-
-		const reader = new FileReader();
-		reader.onload = (e) => {
-			try {
-				const parsed = JSON.parse(e.target?.result as string);
-				const backup = appStore.readBackup(parsed);
-
-				if (!backup) {
-					toast.error('That file is not a Nockr backup, so nothing was changed.');
-					return;
-				}
-				pendingBackup = { ...backup, theme: parsed.theme, share: parsed.share };
-			} catch {
-				toast.error('That file is not a valid JSON backup.');
+		try {
+			const parsed = JSON.parse(json);
+			const backup = appStore.readBackup(parsed);
+			if (!backup) {
+				toast.error('That file is not a Nockr backup, so nothing was changed.');
+				return;
 			}
-		};
-		reader.onerror = () => toast.error('That file could not be read.');
-		reader.readAsText(file);
+			pendingBackup = { ...backup, theme: parsed.theme, share: parsed.share };
+		} catch {
+			toast.error('That file is not a valid JSON backup.');
+		}
 	}
 
 	function restoreBackup() {
@@ -100,6 +80,27 @@
 			toast.success('Backup restored');
 		}
 	}
+
+	const actions = [
+		{
+			label: 'Import Grades (ArchersHub)',
+			icon: FileSpreadsheet,
+			iconClass: 'text-primary',
+			onclick: () => (importModalOpen = true)
+		},
+		{
+			label: 'Backup (JSON)',
+			icon: Download,
+			iconClass: 'text-muted-foreground',
+			onclick: exportState
+		},
+		{
+			label: 'Restore (JSON)',
+			icon: Upload,
+			iconClass: 'text-muted-foreground',
+			onclick: () => fileInputEl?.click()
+		}
+	];
 </script>
 
 <div class="space-y-3 text-xs">
@@ -109,35 +110,17 @@
 	</p>
 
 	<div class="grid gap-2 sm:grid-cols-3">
-		<Button
-			variant="outline"
-			size="sm"
-			onclick={() => (importModalOpen = true)}
-			class="h-9 justify-start gap-2 bg-background px-3 text-xs font-normal"
-		>
-			<FileSpreadsheet size={14} class="text-primary" />
-			<span>Import Grades (ArchersHub)</span>
-		</Button>
-
-		<Button
-			variant="outline"
-			size="sm"
-			onclick={exportState}
-			class="h-9 justify-start gap-2 bg-background px-3 text-xs font-normal"
-		>
-			<Download size={14} class="text-muted-foreground" />
-			<span>Backup (JSON)</span>
-		</Button>
-
-		<Button
-			variant="outline"
-			size="sm"
-			onclick={() => fileInputEl?.click()}
-			class="h-9 justify-start gap-2 bg-background px-3 text-xs font-normal"
-		>
-			<Upload size={14} class="text-muted-foreground" />
-			<span>Restore (JSON)</span>
-		</Button>
+		{#each actions as { label, icon: Icon, iconClass, onclick } (label)}
+			<Button
+				variant="outline"
+				size="sm"
+				{onclick}
+				class="h-9 justify-start gap-2 bg-background px-3 text-xs font-normal"
+			>
+				<Icon size={14} class={iconClass} />
+				<span>{label}</span>
+			</Button>
+		{/each}
 	</div>
 </div>
 
@@ -155,10 +138,10 @@
 		<Dialog.Header>
 			<Dialog.Title>Restore this backup?</Dialog.Title>
 			<Dialog.Description class="text-xs">
-				Found {pendingTerms}
-				{pendingTerms === 1 ? 'term' : 'terms'} and {pendingCourses}
-				{pendingCourses === 1 ? 'course' : 'courses'}. This replaces everything you have here now,
-				and it can't be undone.
+				Found {pendingTerms.length}
+				{pendingTerms.length === 1 ? 'term' : 'terms'} and {pendingCourses.length}
+				{pendingCourses.length === 1 ? 'course' : 'courses'}. This replaces everything you have here
+				now, and it can't be undone.
 			</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Footer>

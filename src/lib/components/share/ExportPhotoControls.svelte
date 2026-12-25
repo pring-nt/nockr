@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PHOTO_DEFAULTS, type SharePhoto } from '$lib/logic/share';
+	import { PHOTO_DEFAULTS, type SharePhoto } from '$lib/logic/shareImage';
 	import { Button } from '$lib/components/ui/button';
 	import ShareSlider from './ShareSlider.svelte';
 
@@ -25,39 +25,28 @@
 		onChangePhoto: () => void;
 	} = $props();
 
-	function resetPhoto() {
-		Object.assign(photo, PHOTO_DEFAULTS);
-	}
+	const actions = [
+		{ label: 'Change photo', run: () => onChangePhoto() },
+		{ label: 'Reset', run: () => Object.assign(photo, PHOTO_DEFAULTS) }
+	];
 </script>
 
 <div class="space-y-3 rounded-lg bg-muted/30 p-3">
-	{#each photoSliders as slider (slider.key)}
-		<ShareSlider
-			label={slider.label}
-			value={photo[slider.key]}
-			min={slider.min}
-			max={slider.max}
-			onChange={(value) => (photo[slider.key] = value)}
-		/>
+	{#each photoSliders as { key, ...slider } (key)}
+		<ShareSlider {...slider} value={photo[key]} onChange={(value) => (photo[key] = value)} />
 	{/each}
 
 	<div class="flex gap-2 pt-1">
-		<Button
-			variant="ghost"
-			size="sm"
-			onclick={onChangePhoto}
-			class="h-8 flex-1 bg-(--highlight-low) text-xs hover:bg-(--highlight-med)"
-		>
-			Change photo
-		</Button>
-		<Button
-			variant="ghost"
-			size="sm"
-			onclick={resetPhoto}
-			class="h-8 flex-1 bg-(--highlight-low) text-xs hover:bg-(--highlight-med)"
-		>
-			Reset
-		</Button>
+		{#each actions as action (action.label)}
+			<Button
+				variant="ghost"
+				size="sm"
+				onclick={action.run}
+				class="h-8 flex-1 bg-(--highlight-low) text-xs hover:bg-(--highlight-med)"
+			>
+				{action.label}
+			</Button>
+		{/each}
 	</div>
 
 	<p class="text-[11px] text-(--subtle)">Your photo stays on this device and is not saved.</p>

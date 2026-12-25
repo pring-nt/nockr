@@ -25,59 +25,57 @@ export function isCoursePassed(course: Course, settings?: UniversitySettings): b
 }
 
 /** Graded courses need at least 1 unit, so returning to 'graded' lifts a 0-unit course */
-export function withCourseType(course: Course, type: CourseType): Course {
-	return { ...course, type, units: type === 'graded' ? Math.max(1, course.units) : course.units };
+export function courseTypeChange(units: number, type: CourseType) {
+	return { type, units: type === 'graded' ? Math.max(1, units) : units };
+}
+
+function sumBy<T>(items: T[], valueOf: (item: T) => number): number {
+	return items.reduce((sum, item) => sum + valueOf(item), 0);
+}
+
+function sumUnits(courses: Course[]): number {
+	return sumBy(courses, (c) => c.units);
 }
 
 export function computeTermAttemptedUnits(term: Term): number {
-	return gradedCourses(term.courses).reduce((sum, c) => sum + c.units, 0);
+	return sumUnits(gradedCourses(term.courses));
 }
 
 export function computeAttemptedUnits(terms: Term[]): number {
-	return terms.reduce((sum, t) => sum + computeTermAttemptedUnits(t), 0);
+	return sumBy(terms, computeTermAttemptedUnits);
 }
 
-function qualityPoints(courses: Course[]): number {
-	return gradedCourses(courses).reduce((sum, c) => sum + (c.grade as number) * c.units, 0);
-}
-
-export function computeTGPA(term: Term): number | null {
-	const units = computeTermAttemptedUnits(term);
-	if (units === 0) return null;
-	return qualityPoints(term.courses) / units;
+function termQualityPoints(term: Term): number {
+	return sumBy(gradedCourses(term.courses), (c) => (c.grade as number) * c.units);
 }
 
 export function computeCGPA(terms: Term[]): number | null {
-	const totalUnits = computeAttemptedUnits(terms);
-	if (totalUnits === 0) return null;
+	const units = computeAttemptedUnits(terms);
+	return units === 0 ? null : sumBy(terms, termQualityPoints) / units;
+}
 
-	const totalQP = terms.reduce((sum, t) => sum + qualityPoints(t.courses), 0);
-	return totalQP / totalUnits;
+export function computeTGPA(term: Term): number | null {
+	return computeCGPA([term]);
 }
 
 /** All GPA-bearing units in a term, including courses that have no grade yet */
 export function computeTermTotalUnits(term: Term): number {
-	return term.courses.reduce((sum, c) => (c.type === 'graded' ? sum + c.units : sum), 0);
+	return sumUnits(term.courses.filter((c) => c.type === 'graded'));
 }
 
 export function computeTermUnitsEarned(term: Term, settings?: UniversitySettings): number {
-	return gradedCourses(term.courses).reduce((sum, c) => {
-		return isPassingGrade(c.grade, settings) ? sum + c.units : sum;
-	}, 0);
+	return sumUnits(gradedCourses(term.courses).filter((c) => isPassingGrade(c.grade, settings)));
 }
 
 export function computeUnitsEarned(terms: Term[], settings?: UniversitySettings): number {
-	return terms.reduce((sum, t) => sum + computeTermUnitsEarned(t, settings), 0);
+	return sumBy(terms, (term) => computeTermUnitsEarned(term, settings));
 }
 
 /** Units from credited and passed non-academic courses, which sit outside the program total */
 export function computeTermNonGpaUnits(term: Term): number {
-	return term.courses.reduce((sum, c) => {
-		const counts = c.type === 'credited' || (c.type === 'non-academic' && c.result === 'passed');
-		return counts ? sum + c.units : sum;
-	}, 0);
+	return sumUnits(term.courses.filter((c) => c.type !== 'graded' && isCoursePassed(c)));
 }
 
 export function computeNonGpaUnits(terms: Term[]): number {
-	return terms.reduce((sum, t) => sum + computeTermNonGpaUnits(t), 0);
+	return sumBy(terms, computeTermNonGpaUnits);
 }

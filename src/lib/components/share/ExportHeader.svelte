@@ -1,20 +1,22 @@
 <script lang="ts">
-	import { captureCanvas, type SharePhoto } from '$lib/logic/share';
+	import { captureCanvas, type SharePhoto } from '$lib/logic/shareImage';
 	import { Button } from '$lib/components/ui/button';
+	import IconMenu from '$lib/components/term/IconMenu.svelte';
+	import { download } from '$lib/files';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js';
-	import { ArrowLeft, Copy, Download, EllipsisVertical, LoaderCircle, Share2 } from 'lucide-svelte';
+	import { ArrowLeft, Copy, Download, LoaderCircle, Share2 } from 'lucide-svelte';
 	import { toast } from 'svelte-sonner';
 
 	let {
 		backHref,
 		fileName,
 		canvasEl,
-		photo = null
+		photo
 	}: {
 		backHref: string;
 		fileName: string;
 		canvasEl: HTMLElement | undefined;
-		photo?: SharePhoto | null;
+		photo: SharePhoto | null;
 	} = $props();
 
 	let isCapturing = $state(false);
@@ -42,10 +44,7 @@
 	function handleDownload() {
 		return runCapture(async (el) => {
 			const url = URL.createObjectURL(await captureCanvas(el, photo));
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = fileName;
-			a.click();
+			download(url, fileName);
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		}, 'Failed to save image');
 	}
@@ -68,6 +67,14 @@
 	}
 </script>
 
+{#snippet busyIcon(Icon: typeof Copy)}
+	{#if isCapturing}
+		<LoaderCircle class="size-4 animate-spin" />
+	{:else}
+		<Icon class="size-4" />
+	{/if}
+{/snippet}
+
 <header
 	class="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-border/50 pb-4 sm:mb-8 sm:pb-6"
 >
@@ -88,41 +95,28 @@
 			<!-- Mobile: native share is the primary action since it saves directly to the photo gallery -->
 			<div class="flex items-center gap-2 sm:hidden">
 				<Button onclick={handleShare} disabled={isCapturing} size="sm" class="gap-1.5">
-					{#if isCapturing}
-						<LoaderCircle class="size-4 animate-spin" />
-					{:else}
-						<Share2 class="size-4" />
-					{/if}
+					{@render busyIcon(Share2)}
 					<span>Save / Share</span>
 				</Button>
 
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<Button
-								{...props}
-								variant="ghost"
-								size="icon-sm"
-								disabled={isCapturing}
-								aria-label="More export options"
-								class="border-none bg-(--highlight-low) text-(--text) hover:bg-(--highlight-med)"
-							>
-								<EllipsisVertical class="size-4" />
-							</Button>
-						{/snippet}
-					</DropdownMenu.Trigger>
-
-					<DropdownMenu.Content align="end" class="w-44">
-						<DropdownMenu.Item disabled={isCapturing} onclick={handleCopy}>
-							<Copy class="size-4" />
-							Copy Image
-						</DropdownMenu.Item>
-						<DropdownMenu.Item disabled={isCapturing} onclick={handleDownload}>
-							<Download class="size-4" />
-							Download PNG
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+				<IconMenu
+					label="More export options"
+					iconSize={16}
+					variant="soft"
+					size="icon-sm"
+					disabled={isCapturing}
+					align="end"
+					class="w-44"
+				>
+					<DropdownMenu.Item disabled={isCapturing} onclick={handleCopy}>
+						<Copy class="size-4" />
+						Copy Image
+					</DropdownMenu.Item>
+					<DropdownMenu.Item disabled={isCapturing} onclick={handleDownload}>
+						<Download class="size-4" />
+						Download PNG
+					</DropdownMenu.Item>
+				</IconMenu>
 			</div>
 		{/if}
 
@@ -130,38 +124,30 @@
 		<div class="items-center gap-2 sm:gap-3 {canNativeShare ? 'hidden sm:flex' : 'flex'}">
 			{#if canNativeShare}
 				<Button
-					variant="ghost"
+					variant="soft"
 					onclick={handleShare}
 					disabled={isCapturing}
 					size="sm"
 					aria-label="Share image"
-					class="gap-1.5 border-none bg-(--highlight-low) text-(--text) hover:bg-(--highlight-med) sm:gap-2"
+					class="gap-1.5 sm:gap-2"
 				>
 					<Share2 class="size-4" />
 					<span class="hidden sm:inline">Share</span>
 				</Button>
 			{/if}
 			<Button
-				variant="ghost"
+				variant="soft"
 				onclick={handleCopy}
 				disabled={isCapturing}
 				size="sm"
 				aria-label="Copy image"
-				class="gap-1.5 border-none bg-(--highlight-low) text-(--text) hover:bg-(--highlight-med) sm:gap-2"
+				class="gap-1.5 sm:gap-2"
 			>
-				{#if isCapturing}
-					<LoaderCircle class="size-4 animate-spin" />
-				{:else}
-					<Copy class="size-4" />
-				{/if}
+				{@render busyIcon(Copy)}
 				<span class="hidden sm:inline">Copy Image</span>
 			</Button>
 			<Button onclick={handleDownload} disabled={isCapturing} size="sm" class="gap-1.5 sm:gap-2">
-				{#if isCapturing}
-					<LoaderCircle class="size-4 animate-spin" />
-				{:else}
-					<Download class="size-4" />
-				{/if}
+				{@render busyIcon(Download)}
 				<span>Download PNG</span>
 			</Button>
 		</div>
